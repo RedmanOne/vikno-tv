@@ -66,6 +66,13 @@ module.exports.onStart = function () {
         return res.json(store.getHistory());
       }
       if (parts[0] === '/api/bookmarks/new') return res.json(store.takePending());
+      if (parts[0] === '/api/bookmarks') return res.json(store.getBookmarks());
+      if (parts[0] === '/api/bookmarks/remove') {
+        try {
+          store.removeBookmark(decodeURIComponent((parts[1] || '').replace(/^url=/, '')));
+        } catch (e) {}
+        return res.json(store.getBookmarks());
+      }
       if (parts[0] === '/api/adblock') return res.json(adblock.getState());
       var query = urlLib.parse(req.url, true).query;
       if (parts[0] === '/api/video') {
@@ -37701,7 +37708,16 @@ function watchPages(client) {
     } catch (e) {
       return;
     }
-    if (message.action === 'bookmark') store.addPending(message.url, message.title);
+    if (message.action === 'bookmark') {
+      // The star: into the bookmarks row, or out of it when the page is there already
+      var added = store.toggleBookmark(message.url, message.title);
+      var _text = added === null ? 'Цю сторінку не можна додати' : added ? 'Додано в закладки' : 'Прибрано із закладок';
+      client.Runtime.evaluate({
+        expression: 'window.TizenPortal&&window.TizenPortal.showToast&&window.TizenPortal.showToast(' + JSON.stringify(_text) + ')'
+      }, function () {});
+    }
+    // A tile on the home screen; the home screen takes it when it opens next
+    if (message.action === 'tile') store.addPending(message.url, message.title);
     if (message.action === 'title') store.setTitle(message.url, message.title);
     if (message.action === 'adblock-toggle') adblock.toggle();
     if (message.action === 'setting') settings.set(message.name, message.value);
@@ -38451,6 +38467,7 @@ function load() {
   }
   if (!Array.isArray(data.history)) data.history = [];
   if (!Array.isArray(data.pending)) data.pending = [];
+  if (!Array.isArray(data.bookmarks)) data.bookmarks = [];
   if (!data.adblock || _typeof(data.adblock) !== 'object') data.adblock = {};
   if (typeof data.adblock.on !== 'boolean') data.adblock.on = true;
   if (typeof data.adblock.total !== 'number') data.adblock.total = 0;
@@ -38550,6 +38567,36 @@ function addPending(rawUrl, title) {
   });
   save();
 }
+
+// Bookmarks: the row at the bottom of the home screen.
+function getBookmarks() {
+  return load().bookmarks;
+}
+
+// Adds the page, or takes it out when it is there already. Says which: true for added.
+function toggleBookmark(rawUrl, title) {
+  var url = cleanUrl(rawUrl);
+  if (!url) return null;
+  var d = load();
+  var had = d.bookmarks.some(function (item) {
+    return item.url === url;
+  });
+  if (had) d.bookmarks = d.bookmarks.filter(function (item) {
+    return item.url !== url;
+  });else d.bookmarks.unshift({
+    url: url,
+    title: String(title || '').slice(0, 200)
+  });
+  save();
+  return !had;
+}
+function removeBookmark(url) {
+  var d = load();
+  d.bookmarks = d.bookmarks.filter(function (item) {
+    return item.url !== url;
+  });
+  save();
+}
 function takePending() {
   var d = load();
   var pending = d.pending;
@@ -38613,6 +38660,9 @@ function removeIptv(id) {
 }
 module.exports = {
   getPhoneKey: getPhoneKey,
+  getBookmarks: getBookmarks,
+  toggleBookmark: toggleBookmark,
+  removeBookmark: removeBookmark,
   setPhoneKey: setPhoneKey,
   getSettings: getSettings,
   setSetting: setSetting,

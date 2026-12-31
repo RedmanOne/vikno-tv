@@ -1952,6 +1952,18 @@
       box-shadow: 0 0 0 3px rgba(0, 168, 255, 0.4);
     }
     
+    /* Phone remote code, always in the corner of the home screen */
+    #tp-home-phone { display: none; position: absolute; right: 60px; top: 150px; width: 300px; text-align: center;
+      font-size: 24px; color: #fff; }
+    #tp-home-phone canvas { display: block; margin: 0 auto 12px; border-radius: 10px; }
+    #tp-home-phone span { display: block; margin-top: 4px; font-size: 18px; color: rgba(255, 255, 255, 0.6); }
+    #tp-portal { position: relative; }
+    #tp-grid, #tp-bookmarks, #tp-history { margin-right: 345px !important; }
+    #tp-bookmarks { display: none; flex: 0 0 auto; margin-top: 36px; }
+    #tp-bookmarks h2 { font-size: 26px; font-weight: 400; margin-bottom: 14px; color: rgba(255, 255, 255, 0.65); }
+    #tp-bookmarks-row { display: flex; flex-wrap: wrap; margin: -15px; }
+    #tp-addressbar-bookmark, #tp-addressbar-tile { width: auto; min-width: 56px; padding: 0 16px; }
+
     /* Toolbar choices and search suggestions */
     .tp-btn-svg { width: 28px; height: 28px; display: block; margin: 0 auto; }
     .tp-btn-text { font-size: 18px; white-space: nowrap; }
@@ -2132,8 +2144,17 @@
         <span class="version" id="tp-adblock-count"></span>
         <button id="tp-nohistory" type="button" tabindex="0"></button>
       </div>
+      <div id="tp-home-phone">
+        <canvas id="tp-home-code"></canvas>
+        <div>Пульт на телефоні</div>
+        <span>Наведіть камеру телефона на код</span>
+      </div>
       <div id="tp-grid">
         <!-- Cards rendered by JavaScript -->
+      </div>
+      <div id="tp-bookmarks">
+        <h2>Закладки</h2>
+        <div id="tp-bookmarks-row"></div>
       </div>
       <div id="tp-history">
         <h2>Історія</h2>
