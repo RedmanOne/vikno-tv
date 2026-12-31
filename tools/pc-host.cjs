@@ -52,7 +52,8 @@ const startDebugging = require(path.join(service, 'utils', 'debugger.js'));
 
 const sdb = (...args) => execFileSync(SDB, ['-s', TV + ':26101', ...args], { encoding: 'utf8' });
 execFileSync(SDB, ['connect', TV + ':26101'], { encoding: 'utf8' });
-try { sdb('shell', '0', 'kill', APP_ID); } catch (e) { /* was not running */ }
+// A running copy would keep its debug port: stop it first (by package, the TV refuses the app id here)
+try { sdb('shell', '0', 'kill', APP_ID.split('.')[0]); } catch (e) { /* was not running */ }
 const launched = sdb('shell', '0', 'debug', APP_ID);
 const port = Number((/port:\s*(\d+)/.exec(launched) || [])[1]);
 if (!port) throw new Error('The TV did not start the app in debug mode: ' + launched.trim());

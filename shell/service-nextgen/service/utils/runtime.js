@@ -52,11 +52,12 @@ function getFileAsIs(rel) {
         });
 }
 
+
 let runtimeText = null;
 let runtimeTime = 0;
 
 function getRuntime() {
-    const fresh = DEV_URL ? (Date.now() - runtimeTime < DEV_CACHE_MS) : true;
+    const fresh = (DEV_URL || PC_HOST) ? (Date.now() - runtimeTime < DEV_CACHE_MS) : true;
     if (runtimeText !== null && fresh) return Promise.resolve(runtimeText);
     return getFile('tizenportal.js').then(buf => {
         runtimeText = buf.toString('utf8');

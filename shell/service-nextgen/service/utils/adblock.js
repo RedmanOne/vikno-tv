@@ -116,4 +116,10 @@ function getState() {
     return { on: state.on, total: state.total, page: blockedOnPage, hosts: HOSTS.length };
 }
 
-module.exports = { attach, toggle, getState };
+// Runs at the start of every page, with the browser's script for sites: hides the boxes ads leave behind.
+// (The TV's browser accepts Page.addScriptToEvaluateOnLoad but does not run it.)
+function forPage() {
+    return store.getAdblock().on ? 'if(!document.getElementById("vikno-adblock")){' + EARLY_SCRIPT + '}' : '';
+}
+
+module.exports = { attach, toggle, getState, forPage };

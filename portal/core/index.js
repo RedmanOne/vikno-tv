@@ -51,6 +51,7 @@ import { KEYS } from '../input/keys.js';
 import { initInputHandler, executeColorAction, registerKeyHandler, setBackHandler } from '../input/handler.js';
 import { initPointer, isPointerActive, togglePointer } from '../input/pointer.js';
 import { initVideos } from '../ui/videos.js';
+import { initSearchRetry } from '../ui/searchretry.js';
 import { wrapTextInputs, unwrapTextInputs, activateInput, deactivateInput, isIMEActive } from '../input/text-input.js';
 import { 
   enableScrollIntoView, disableScrollIntoView, setScrollEnabled, scrollElementIntoView,
@@ -764,6 +765,7 @@ async function init() {
     // Step 5: Initialize pointer/mouse mode
     initPointer();
     if (!state.isPortalPage) initVideos();
+    if (!state.isPortalPage) initSearchRetry();
     log('Pointer mode initialized');
 
     // Step 6: Initialize input handler
@@ -2642,10 +2644,9 @@ function loadSite(card) {
     var baseUrl = hashIndex === -1 ? targetUrl : targetUrl.substring(0, hashIndex);
     var hashFragment = hashIndex === -1 ? '' : targetUrl.substring(hashIndex + 1);
 
-    // Query payload (survives some redirects)
-    if (!/[?&]tp=/.test(baseUrl)) {
-      baseUrl += (baseUrl.indexOf('?') === -1 ? '?tp=' : '&tp=') + encoded;
-    }
+    // The payload travels only in the hash, which never leaves the TV. As a query parameter
+    // it went to the site's server with every first request, and some sites (search engines
+    // among them) refuse such addresses. After a redirect the card comes from sessionStorage.
 
     // Hash payload (fast path when hash survives)
     if (!hashFragment) {

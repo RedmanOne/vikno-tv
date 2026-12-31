@@ -128,7 +128,7 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
 // The player and IPTV pages are the app's own and drive the remote themselves, so the script
 // made for sites stays out of it.
 function forPage(runtime) {
-    return settings.forPage() + 'if(!/^\\/portal\\/(player|iptv)\\.html/.test(location.pathname)){' + runtime + '\n}';
+    return settings.forPage() + adblock.forPage() + 'if(!/^\\/portal\\/(player|iptv)\\.html/.test(location.pathname)){' + runtime + '\n}';
 }
 
 // Message a site's injected script sends through the page console.
