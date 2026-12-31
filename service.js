@@ -130,6 +130,8 @@ module.exports.onStart = function () {
   // Text input from a phone has its own door to the home network
   phone.start(function () {
     return getFile('phone.html');
+  }, function () {
+    return getFile('assets/vikno.png');
   });
   updater.start();
   var adbClient;
@@ -37674,6 +37676,9 @@ function forPage(runtime) {
   return settings.forPage() + adblock.forPage() + 'if(!(location.port==="8177"&&/^\\/portal\\//.test(location.pathname))){' + runtime + '\n}';
 }
 
+// How many times a search that Google refused is asked for again.
+var SEARCH_RETRIES = 5;
+
 // Message a site's injected script sends through the page console.
 var SIGNAL = '__vikno__:';
 
@@ -37682,6 +37687,7 @@ var SIGNAL = '__vikno__:';
 // security rules cannot block them.
 function watchPages(client) {
   var lastSignal = '';
+  var mainFrame = '';
   // For tools/pc-host.cjs, which looks at the TV's page through this link
   if (global.__vikno) global.__vikno.client = client;
   function onConsoleText(text) {
@@ -37705,7 +37711,33 @@ function watchPages(client) {
   try {
     client.Page.enable();
     client.on('Page.frameNavigated', function (msg) {
-      if (msg.frame && !msg.frame.parentId) store.addVisit(msg.frame.url, '');
+      if (msg.frame && !msg.frame.parentId) {
+        mainFrame = msg.frame.id;
+        store.addVisit(msg.frame.url, '');
+      }
+    });
+    // Google now and then refuses an ordinary search from the TV's browser with a 403 page and
+    // answers the same address properly when asked again (measured on the TV: roughly every
+    // third request, at random). Asking again here, as soon as the refusal arrives, keeps the
+    // error page off the screen.
+    var refused = {
+      url: '',
+      count: 0
+    };
+    client.on('Network.responseReceived', function (msg) {
+      var response = msg.response;
+      if (msg.type !== 'Document' || !response || response.status !== 403) return;
+      if (!/^https:\/\/www\.google\.[a-z.]+\/search\?/.test(response.url)) return;
+      if (mainFrame && msg.frameId !== mainFrame) return;
+      if (refused.url !== response.url) refused = {
+        url: response.url,
+        count: 0
+      };
+      if (refused.count >= SEARCH_RETRIES) return;
+      refused.count++;
+      client.Page.navigate({
+        url: response.url
+      }, function () {});
     });
     client.on('Page.loadEventFired', function () {
       client.Runtime.evaluate({
@@ -37900,8 +37932,9 @@ module.exports = loadModules;
 // Text input from a phone. The TV shows a QR code; the phone opens the page
 // behind it and sends text, which lands in the page the TV is showing.
 // The phone talks to its own small server: the rest of the service stays
-// closed to the home network. The address in the QR code carries a key made
-// anew at every start, so only someone who saw the TV screen can send.
+// closed to the home network. The address in the QR code carries a key, so only
+// someone who saw the TV screen can send. The key is made once and kept: a phone
+// that scanned the code once can keep the page (on its home screen) and connect again.
 var http = __nccwpck_require__(8611);
 var os = __nccwpck_require__(857);
 var crypto = __nccwpck_require__(6982);
@@ -37931,9 +37964,15 @@ var KEY_CODES = {
 // Presses a key in the page: down now, up a moment later, like a short press of the remote.
 // OK on something that nothing handled clicks it, as the real key would.
 var PRESS_KEY = '(function(c){var el=document.activeElement||document.body;' + 'function ev(t){var e=new KeyboardEvent(t,{bubbles:true,cancelable:true});' + 'Object.defineProperty(e,"keyCode",{get:function(){return c}});' + 'Object.defineProperty(e,"which",{get:function(){return c}});el.dispatchEvent(e);return e}' + 'var d=ev("keydown");if(c===13&&!d.defaultPrevented&&el!==document.body&&el.click)el.click();' + 'setTimeout(function(){ev("keyup")},60)})';
-var key = crypto.randomBytes(5).toString('hex');
+var store = __nccwpck_require__(4150);
+var key = store.getPhoneKey();
+if (!key) {
+  key = crypto.randomBytes(8).toString('hex');
+  store.setPhoneKey(key);
+}
 var client = null;
 var readPage = null; // gives the phone page's file
+var readIcon = null; // gives the app icon
 var server = null;
 function quiet() {}
 
@@ -38058,6 +38097,35 @@ function answer(res, status, body) {
 function onRequest(req, res) {
   var parts = req.url.split('?');
   var hasKey = ('&' + (parts[1] || '') + '&').indexOf('&k=' + key + '&') !== -1;
+
+  // What a phone needs to keep the remote on its home screen as an app
+  if (req.method === 'GET' && parts[0] === '/manifest.json' && hasKey) {
+    return answer(res, 200, {
+      name: 'Vikno — пульт',
+      short_name: 'Vikno',
+      start_url: '/?k=' + key,
+      display: 'standalone',
+      background_color: '#10141e',
+      theme_color: '#10141e',
+      icons: [{
+        src: '/icon.png',
+        sizes: '512x512',
+        type: 'image/png'
+      }]
+    });
+  }
+  if (req.method === 'GET' && parts[0] === '/icon.png') {
+    return readIcon().then(function (data) {
+      res.writeHead(200, {
+        'Content-Type': 'image/png',
+        'Cache-Control': 'max-age=86400'
+      });
+      res.end(data);
+    })["catch"](function () {
+      res.writeHead(404);
+      res.end();
+    });
+  }
   if (req.method === 'GET' && parts[0] === '/') {
     return readPage().then(function (data) {
       res.writeHead(200, {
@@ -38103,10 +38171,11 @@ function onRequest(req, res) {
   res.end();
 }
 
-// Called once at service start. getPage() resolves with the phone page's file.
-function start(getPage) {
+// Called once at service start. getPage() and getIcon() resolve with the phone page's file and the app icon.
+function start(getPage, getIcon) {
   if (server) return;
   readPage = getPage;
+  readIcon = getIcon;
   server = http.createServer(onRequest);
   server.on('error', function (err) {
     return console.log('Vikno: phone input is off: ' + err.message);
@@ -38508,6 +38577,15 @@ function setSetting(name, value) {
   load().settings[name] = value;
   save();
 }
+
+// The phone remote's key. Kept apart from the settings: those are handed to every site.
+function getPhoneKey() {
+  return load().phoneKey || '';
+}
+function setPhoneKey(key) {
+  load().phoneKey = key;
+  save();
+}
 function getIptv() {
   return load().iptv;
 }
@@ -38534,6 +38612,8 @@ function removeIptv(id) {
   return d.iptv;
 }
 module.exports = {
+  getPhoneKey: getPhoneKey,
+  setPhoneKey: setPhoneKey,
   getSettings: getSettings,
   setSetting: setSetting,
   getIptv: getIptv,
