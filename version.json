@@ -1,6 +1,6 @@
 {
  "version": "0.1.0",
- "build": 2612311737,
+ "build": 2612311743,
  "loader": 1,
  "files": [
   {
@@ -40,8 +40,8 @@
   },
   {
    "path": "portal/tizenportal.js",
-   "size": 597273,
-   "sha256": "53a622ce1fc688b48c71ed186a48d1528c20d46af32bfed92e65e46faf25b988"
+   "size": 600819,
+   "sha256": "f00093428794ce6c71dad6d5a29619ffd9dc3fa67fb58a5385e2f8e076e34a7b"
   },
   {
    "path": "service.js",
