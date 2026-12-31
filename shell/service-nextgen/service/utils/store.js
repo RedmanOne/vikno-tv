@@ -51,6 +51,8 @@ function cleanUrl(url) {
     if (typeof url !== 'string') return null;
     if (!/^https?:\/\//i.test(url)) return null;
     if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(url)) return null;
+    // The browser's own pages when the service runs on a PC (tools/pc-host.cjs)
+    if (global.__vikno && global.__vikno.pcHost && url.indexOf(global.__vikno.pcHost + '/') === 0) return null;
     let clean = url.replace(/([?&])(tp|crossnav)=[^&#]*&?/g, '$1').replace(/[?&]+(#|$)/, '$1');
     const hashAt = clean.indexOf('#');
     if (hashAt !== -1) {

@@ -97,7 +97,7 @@ module.exports.onStart = function () {
         }
     });
 
-    const wsServer = new WebSocket.Server({ server: app.listen(PORT, "127.0.0.1") });
+    const wsServer = new WebSocket.Server({ server: app.listen(PORT, (global.__vikno && global.__vikno.pcHost) ? "0.0.0.0" : "127.0.0.1") });
 
     // Text input from a phone has its own door to the home network
     phone.start(() => getFile('phone.html'));

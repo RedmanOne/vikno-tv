@@ -139,6 +139,8 @@ const SIGNAL = '__vikno__:';
 // security rules cannot block them.
 function watchPages(client) {
     let lastSignal = '';
+    // For tools/pc-host.cjs, which looks at the TV's page through this link
+    if (global.__vikno) global.__vikno.client = client;
 
     function onConsoleText(text) {
         if (typeof text !== 'string' || text.indexOf(SIGNAL) !== 0) return;

@@ -28,7 +28,17 @@ function readLocal(rel) {
     });
 }
 
+// When the service runs on a PC (tools/pc-host.cjs), the TV reaches it at the PC's address,
+// so that address replaces the TV-local one in every page and script handed out.
+const TV_LOCAL = 'http://127.0.0.1:' + PORT;
+const PC_HOST = (global.__vikno && global.__vikno.pcHost) || '';
+
 function getFile(rel) {
+    if (!PC_HOST || !/\.(html|js)$/.test(rel)) return getFileAsIs(rel);
+    return getFileAsIs(rel).then(data => Buffer.from(data.toString('utf8').split(TV_LOCAL).join(PC_HOST), 'utf8'));
+}
+
+function getFileAsIs(rel) {
     if (rel.indexOf('..') !== -1) return Promise.reject(new Error('Bad path'));
     if (!DEV_URL || Date.now() < devDownUntil) return readLocal(rel);
     return fetch(DEV_URL + '/' + rel, { timeout: DEV_TIMEOUT_MS })

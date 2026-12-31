@@ -1,0 +1,91 @@
+// Runs Vikno's service on this PC instead of on the TV, for development.
+// The TV keeps "Host PC IP" set to this PC, so installing and trying need no switching.
+//
+//   node tools/pc-host.cjs [TV address] [this PC's address]
+//
+// It starts the app on the TV in debug mode, attaches to its browser and serves the portal
+// files straight from portal/dist. Vikno's data (history and so on) then lives on the PC.
+// For a look at the TV from the PC (this machine only):
+//   POST http://127.0.0.1:8179/eval   body: JavaScript -> its value in the TV's page
+//   GET  http://127.0.0.1:8179/shot   -> a PNG of the TV's page
+const { execFileSync } = require('child_process');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+
+const TV = process.argv[2] || '192.168.0.185';
+const SDB = process.env.SDB || 'D:/tizen-studio/tools/sdb.exe';
+const APP_ID = 'VikNoTV001.Vikno';
+const SERVICE_PORT = 8177;
+const LOOK_PORT = 8179;
+const root = path.dirname(__dirname);
+const service = path.join(root, 'shell', 'service-nextgen', 'service');
+
+function ownAddress() {
+  const all = os.networkInterfaces();
+  const prefix = TV.split('.').slice(0, 3).join('.') + '.';
+  for (const name of Object.keys(all)) {
+    for (const entry of all[name]) {
+      if (entry.family === 'IPv4' && entry.address.indexOf(prefix) === 0) return entry.address;
+    }
+  }
+  throw new Error('No address in the TV network; pass this PC address as the second argument');
+}
+
+const pcHost = 'http://' + (process.argv[3] || ownAddress()) + ':' + SERVICE_PORT;
+global.__vikno = {
+  version: 'pc', build: 0, dev: true, update: false, loader: 1,
+  portalDir: path.join(root, 'portal', 'dist').replace(/\\/g, '/'),
+  updatesDir: os.tmpdir().replace(/\\/g, '/') + '/viknoUpdate',
+  pcHost: pcHost
+};
+// What the service asks the TV's system for
+global.tizen = {
+  systeminfo: { getCapability: () => '4.0' },
+  application: { getAppInfo: () => ({ packageId: 'VikNoTV001' }) }
+};
+process.on('uncaughtException', (e) => console.log('(error: ' + (e.code || e.message) + ')'));
+process.on('unhandledRejection', (e) => console.log('(rejected: ' + (e && (e.code || e.message)) + ')'));
+
+require(path.join(service, 'index.js')).onStart();
+const startDebugging = require(path.join(service, 'utils', 'debugger.js'));
+
+const sdb = (...args) => execFileSync(SDB, ['-s', TV + ':26101', ...args], { encoding: 'utf8' });
+execFileSync(SDB, ['connect', TV + ':26101'], { encoding: 'utf8' });
+try { sdb('shell', '0', 'kill', APP_ID); } catch (e) { /* was not running */ }
+const launched = sdb('shell', '0', 'debug', APP_ID);
+const port = Number((/port:\s*(\d+)/.exec(launched) || [])[1]);
+if (!port) throw new Error('The TV did not start the app in debug mode: ' + launched.trim());
+console.log('Vikno runs on the TV, browser debug port ' + port + '; service at ' + pcHost);
+
+const site = { name: 'vikno', fullName: 'vikno', evaluateScriptOnDocumentStart: false };
+startDebugging(port, [], new Map(), TV, site, {}, {}, true);
+
+// Leave the app's own start screen (it waits for the service on the TV) for the home screen served from here
+const home = pcHost + '/portal/index.html';
+const opening = setInterval(() => {
+  const client = global.__vikno.client;
+  if (!client) return;
+  clearInterval(opening);
+  client.Page.navigate({ url: home }, () => console.log('Home screen opened: ' + home));
+}, 500);
+
+http.createServer((req, res) => {
+  const client = global.__vikno.client;
+  if (!client) { res.writeHead(503); return res.end('not attached'); }
+  if (req.url === '/shot') {
+    return client.send('Page.captureScreenshot', {}, (err, out) => {
+      if (err || !out || !out.data) { res.writeHead(500); return res.end(String(err ? JSON.stringify(out) : 'no picture')); }
+      res.writeHead(200, { 'Content-Type': 'image/png' });
+      res.end(Buffer.from(out.data, 'base64'));
+    });
+  }
+  let body = '';
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    client.Runtime.evaluate({ expression: body, returnByValue: true }, (err, out) => {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(err ? { error: out } : (out.exceptionDetails ? { exception: out.exceptionDetails } : out.result)));
+    });
+  });
+}).listen(LOOK_PORT, '127.0.0.1');

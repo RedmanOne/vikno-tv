@@ -16,7 +16,7 @@ const WebSocket = process.version === 'v4.4.3' ? require('ws-old') : require('ws
 const PORT = 8178;
 const MAX_TEXT_BYTES = 4000;
 const ANSWER_WAIT_MS = 5000;
-const HOME_PAGE = 'http://127.0.0.1:8177/portal/index.html';
+const HOME_PAGE = ((global.__vikno && global.__vikno.pcHost) || 'http://127.0.0.1:8177') + '/portal/index.html';
 // Remote buttons of the phone page and the key codes the TV's own remote sends
 const KEY_CODES = {
     left: 37, up: 38, right: 39, down: 40, ok: 13, back: 10009, bar: 403, cursor: 404,
