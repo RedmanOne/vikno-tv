@@ -125,10 +125,11 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
     }
 }
 
-// The player and IPTV pages are the app's own and drive the remote themselves, so the script
-// made for sites stays out of it.
+// The browser's own pages (served by this service) stay without the script made for sites: the home
+// screen loads it by itself - a second copy made every key press count twice - and the player and
+// IPTV pages drive the remote themselves.
 function forPage(runtime) {
-    return settings.forPage() + adblock.forPage() + 'if(!/^\\/portal\\/(player|iptv)\\.html/.test(location.pathname)){' + runtime + '\n}';
+    return settings.forPage() + adblock.forPage() + 'if(!(location.port==="8177"&&/^\\/portal\\//.test(location.pathname))){' + runtime + '\n}';
 }
 
 // Message a site's injected script sends through the page console.

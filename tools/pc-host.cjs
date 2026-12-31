@@ -8,6 +8,7 @@
 // For a look at the TV from the PC (this machine only):
 //   POST http://127.0.0.1:8179/eval   body: JavaScript -> its value in the TV's page
 //   GET  http://127.0.0.1:8179/shot   -> a PNG of the TV's page
+//   POST http://127.0.0.1:8179/cdp    body: {"method": ..., "params": ...} -> any debugger command (real key presses, for one)
 const { execFileSync } = require('child_process');
 const http = require('http');
 const os = require('os');
@@ -84,6 +85,15 @@ http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
   req.on('end', () => {
+    if (req.url === '/cdp') {
+      // Any debugger command: {"method": "...", "params": {...}}
+      let command;
+      try { command = JSON.parse(body); } catch (e) { res.writeHead(400); return res.end('bad JSON'); }
+      return client.send(command.method, command.params || {}, (err, out) => {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(err ? { error: out } : out));
+      });
+    }
     client.Runtime.evaluate({ expression: body, returnByValue: true }, (err, out) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(err ? { error: out } : (out.exceptionDetails ? { exception: out.exceptionDetails } : out.result)));
