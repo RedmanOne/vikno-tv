@@ -1,6 +1,6 @@
 {
  "version": "0.1.0",
- "build": 2612311657,
+ "build": 2612311711,
  "loader": 1,
  "files": [
   {
@@ -20,8 +20,8 @@
   },
   {
    "path": "portal/index.html",
-   "size": 56490,
-   "sha256": "8281cf826b2d72a5491f29a91b639c3b6ad21b8a738d784812ef4e16aaeeead9"
+   "size": 56569,
+   "sha256": "1d4be2a1bd0b527979884d513ea7a6dfa3431fd8c292285238a1d24fbe07bdaf"
   },
   {
    "path": "portal/iptv.html",
@@ -45,8 +45,8 @@
   },
   {
    "path": "service.js",
-   "size": 2230471,
-   "sha256": "5d18cca20cb1acab79ebac2365de82e4ac23dc28283915e977b187a6c43041dc"
+   "size": 2230591,
+   "sha256": "d3ff986186247be73fe8b76389c66348bf7a7e29a74511dc7e5ca7942f731e45"
   }
  ]
 }
