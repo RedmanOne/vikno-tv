@@ -1,0 +1,205 @@
+"use strict";
+
+const CDP = require('chrome-remote-interface');
+const fetch = require('node-fetch');
+const { Events } = require('./wsCommunication.js');
+const { readConfig } = require('./configuration.js');
+const WebSocket = require('ws');
+
+const { getRuntime } = require('./runtime.js');
+const store = require('./store.js');
+const adblock = require('./adblock.js');
+const video = require('./video.js');
+const settings = require('./settings.js');
+const phone = require('./phone.js');
+
+// The runtime keeps its own cache (see runtime.js).
+const modulesCache = { get: () => undefined, set: () => {} };
+
+function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appControlData, isAnotherApp, attempts) {
+    if (!attempts) attempts = 1;
+    if (!isAnotherApp) inDebug.tizenDebug = true;
+    try {
+        CDP({ port, host: ip, local: true }, (client) => {
+            client.Runtime.enable();
+            client.Debugger.enable();
+            watchPages(client);
+
+            client.on('Runtime.executionContextCreated', (msg) => {
+                if (!mdl.evaluateScriptOnDocumentStart && mdl.name !== '') {
+                    const cache = modulesCache.get(mdl.fullName);
+                    if (cache) {
+                        client.Runtime.evaluate({ expression: forPage(cache), contextId: msg.context.id });
+                    } else {
+                        getRuntime().then(modFile => {
+                            modulesCache.set(mdl.fullName, modFile);
+                            client.Runtime.evaluate({ expression: forPage(modFile), contextId: msg.context.id });
+                        }).catch(e => {
+                            client.Runtime.evaluate({ expression: `alert("Failed to load module: '${mdl.fullName}'. Please relaunch TizenBrew to try again.")`, contextId: msg.context.id });
+                        });
+                    }
+                } else if (mdl.name !== '' && mdl.evaluateScriptOnDocumentStart) {
+                    const cache = modulesCache.get(mdl.fullName);
+                    const clientConnection = clientConn.get('wsConn');
+                    if (cache) {
+                        client.Page.addScriptToEvaluateOnNewDocument({ expression: cache });
+                        sendClientInformation(clientConn, clientConnection.Event(Events.LaunchModule, mdl.name));
+                    } else {
+                        getRuntime().then(modFile => {
+                            modulesCache.set(mdl.fullName, modFile);
+                            sendClientInformation(clientConn, clientConnection.Event(Events.LaunchModule, mdl.name));
+                            client.Page.addScriptToEvaluateOnNewDocument({ expression: modFile });
+                        }).catch(e => {
+                            sendClientInformation(clientConn, clientConnection.Event(Events.LaunchModule, mdl.name));
+                            client.Page.addScriptToEvaluateOnNewDocument({ expression: `alert("Failed to load module: '${mdl.fullName}'. Please relaunch TizenBrew to try again.")` });
+                        });
+                    }
+                }
+            });
+
+            client.on('disconnect', () => {
+                if (isAnotherApp) return;
+
+                inDebug.tizenDebug = false;
+                inDebug.webDebug = false;
+                inDebug.rwiDebug = false;
+
+                mdl.fullName = '';
+                mdl.name = '';
+                mdl.appPath = '';
+                mdl.moduleType = '';
+                mdl.packageType = '';
+                mdl.serviceFile = '';
+                mdl.mainFile = '';
+            });
+
+            if (!isAnotherApp) {
+                const clientConnection = clientConn.get('wsConn');
+                if (appControlData.module) {
+                    const data = clientConnection.Event(Events.CanLaunchModules, {
+                        type: 'appControl',
+                        module: appControlData.module,
+                        args: appControlData.args
+                    });
+                    sendClientInformation(clientConn, data);
+                } else {
+                    const config = readConfig();
+                    if (config.autoLaunchModule) {
+                        const data = clientConnection.Event(Events.CanLaunchModules, {
+                            type: 'autolaunch',
+                            module: config.autoLaunchModule
+                        });
+
+                        sendClientInformation(clientConn, data);
+
+                    } else {
+                        const data = clientConnection.Event(Events.CanLaunchModules, null);
+                        sendClientInformation(clientConn, data);
+                    }
+                }
+            }
+            if (!isAnotherApp) inDebug.webDebug = true;
+            appControlData = null;
+        }).on('error', (err) => {
+            if (attempts >= 15) {
+                if (!isAnotherApp) {
+                    clientConn.send(clientConn.Event(Events.Error, 'Failed to connect to the debugger'));
+                    inDebug.tizenDebug = false;
+                    return;
+                } else return;
+            }
+            attempts++;
+            setTimeout(() => startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appControlData, isAnotherApp, attempts), 750)
+        });
+    } catch (e) {
+        if (attempts >= 15) {
+            if (!isAnotherApp) {
+                clientConn.send(clientConn.Event(Events.Error, 'Failed to connect to the debugger'));
+                inDebug.tizenDebug = false;
+                return;
+            } else return;
+        }
+        attempts++;
+        setTimeout(() => startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appControlData, isAnotherApp, attempts), 750)
+        return;
+    }
+}
+
+// The player and IPTV pages are the app's own and drive the remote themselves, so the script
+// made for sites stays out of it.
+function forPage(runtime) {
+    return settings.forPage() + 'if(!/^\\/portal\\/(player|iptv)\\.html/.test(location.pathname)){' + runtime + '\n}';
+}
+
+// Message a site's injected script sends through the page console.
+const SIGNAL = '__vikno__:';
+
+// Remembers every page the person opens, and listens for requests from the
+// injected script. Both go through the debugger link, so a site's own
+// security rules cannot block them.
+function watchPages(client) {
+    let lastSignal = '';
+
+    function onConsoleText(text) {
+        if (typeof text !== 'string' || text.indexOf(SIGNAL) !== 0) return;
+        // The same line can arrive through both console events.
+        if (text === lastSignal) return;
+        lastSignal = text;
+        let message;
+        try {
+            message = JSON.parse(text.slice(SIGNAL.length));
+        } catch (e) {
+            return;
+        }
+        if (message.action === 'bookmark') store.addPending(message.url, message.title);
+        if (message.action === 'title') store.setTitle(message.url, message.title);
+        if (message.action === 'adblock-toggle') adblock.toggle();
+        if (message.action === 'setting') settings.set(message.name, message.value);
+        if (message.action === 'suggest') settings.suggest(message.query);
+        if (message.action === 'phone') phone.show();
+    }
+
+    try {
+        client.Page.enable();
+        client.on('Page.frameNavigated', (msg) => {
+            if (msg.frame && !msg.frame.parentId) store.addVisit(msg.frame.url, '');
+        });
+        client.on('Page.loadEventFired', () => {
+            client.Runtime.evaluate({ expression: 'JSON.stringify([location.href, document.title])', returnByValue: true }, (err, res) => {
+                if (err || !res || !res.result || typeof res.result.value !== 'string') return;
+                try {
+                    const page = JSON.parse(res.result.value);
+                    store.setTitle(page[0], page[1]);
+                } catch (e) { }
+            });
+        });
+        client.on('Runtime.consoleAPICalled', (msg) => {
+            if (msg.args && msg.args[0]) onConsoleText(msg.args[0].value);
+        });
+        client.on('Console.messageAdded', (msg) => {
+            if (msg.message) onConsoleText(msg.message.text);
+        });
+        client.Console.enable();
+        // Ad blocking and video finding both need the browser to report its network activity.
+        // The service never reads response bodies, so the browser need not keep them.
+        client.send('Network.enable', { maxTotalBufferSize: 65536, maxResourceBufferSize: 32768 }, () => { });
+        adblock.attach(client);
+        video.attach(client);
+        settings.attach(client);
+        phone.attach(client);
+    } catch (e) {
+        console.log('Vikno: page watching is off: ' + e.message);
+    }
+}
+
+function sendClientInformation(clientConn, data) {
+    const clientConnection = clientConn.get('wsConn');
+    if ((clientConnection && clientConnection.connection && (clientConnection.connection.readyState !== WebSocket.OPEN && !clientConnection.isReady)) || !clientConnection) {
+        return setTimeout(() => sendClientInformation(clientConn, data), 50);
+    }
+    setTimeout(() => {
+        clientConnection.send(data);
+    }, 500);
+}
+
+module.exports = startDebugging;

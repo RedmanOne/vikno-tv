@@ -1,0 +1,13 @@
+{
+  "name": "vikno",
+  "updateRepo": "RedmanOne/vikno-tv",
+  "private": true,
+  "description": "Vikno: a web browser for Samsung Tizen TVs",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev-server": "node dev-server.mjs"
+  },
+  "devDependencies": {
+    "@vercel/ncc": "^0.45.1"
+  }
+}

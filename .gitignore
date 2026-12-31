@@ -1,0 +1,8 @@
+node_modules/
+build/
+dist/
+transpiled/
+!portal/dist/
+portal/dist/tizenportal.js
+# Notes on how another browser works: kept on the PC only
+docs/browsehere/

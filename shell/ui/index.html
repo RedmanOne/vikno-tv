@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Vikno</title>
+<script type="text/javascript" src="$WEBAPIS/webapis/webapis.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #101418; color: #e8eaed; font-family: sans-serif; }
+  #box { position: absolute; left: 0; right: 0; top: 30%; text-align: center; }
+  #logo { font-size: 96px; font-weight: bold; letter-spacing: 4px; }
+  #status { margin-top: 32px; font-size: 36px; color: #9aa0a6; }
+  #help { display: none; margin: 48px auto 0; width: 1100px; text-align: left; font-size: 32px; line-height: 1.5; }
+  #help b { color: #8ab4f8; }
+</style>
+</head>
+<body>
+<div id="box">
+  <div id="logo">Vikno</div>
+  <div id="status">Запуск…</div>
+  <div id="help">
+    Браузеру потрібне одне налаштування телевізора:
+    <ol>
+      <li>Відкрийте <b>Apps</b> і наберіть на пульті <b>12345</b>.</li>
+      <li>Developer mode: <b>On</b>, Host PC IP: <b>127.0.0.1</b>.</li>
+      <li>Вимкніть телевізор із розетки на 30 секунд.</li>
+      <li>Запустіть Vikno знову.</li>
+    </ol>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+
+  // Must match PORT in service-nextgen/service/utils/runtime.js
+  var PORT = 8177;
+  var MAX_TRIES = 40;
+  var Events = {
+    Ready: -1, GetDebugStatus: 1, CanLaunchInDebug: 2, ReLaunchInDebug: 3,
+    GetModules: 4, LaunchModule: 5, Error: 8, CanLaunchModules: 9
+  };
+
+  var socket = null;
+  var modules = null;
+  var pendingLaunch = null;
+  var hasPendingLaunch = false;
+  var tries = 0;
+  var serviceAsked = false;
+
+  function setStatus(text) {
+    document.getElementById('status').textContent = text;
+  }
+
+  function showHelp() {
+    setStatus('Режим розробника не налаштовано');
+    document.getElementById('help').style.display = 'block';
+  }
+
+  function send(type, payload) {
+    socket.send(JSON.stringify({ type: type, payload: payload }));
+  }
+
+  function startService() {
+    serviceAsked = true;
+    var pkgId = tizen.application.getCurrentApplication().appInfo.packageId;
+    tizen.application.launchAppControl(
+      new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/service'),
+      pkgId + '.Service',
+      function () { setTimeout(connect, 700); },
+      function (e) { setStatus('Не вдалося запустити службу: ' + e.message); }
+    );
+  }
+
+  function connect() {
+    tries++;
+    socket = new WebSocket('ws://127.0.0.1:' + PORT);
+    socket.onopen = function () { send(Events.GetDebugStatus); };
+    socket.onmessage = onMessage;
+    socket.onerror = function () {
+      if (!serviceAsked) {
+        startService();
+      } else if (tries < MAX_TRIES) {
+        setTimeout(connect, 500);
+      } else {
+        setStatus('Служба браузера не відповідає. Перезапустіть застосунок.');
+      }
+    };
+  }
+
+  function launch(request) {
+    var module = null;
+    var wanted = request && request.module;
+    for (var i = 0; i < modules.length; i++) {
+      if (!wanted || modules[i].fullName === wanted) { module = modules[i]; break; }
+    }
+    if (!module) { setStatus('Браузер не знайдено в пакеті'); return; }
+
+    for (var k = 0; k < module.keys.length; k++) {
+      try { tizen.tvinputdevice.registerKey(module.keys[k]); } catch (e) {}
+    }
+    send(Events.LaunchModule, module);
+    location.href = module.appPath;
+  }
+
+  function onMessage(event) {
+    var data = JSON.parse(event.data);
+    var payload = data.payload;
+
+    switch (data.type) {
+      case Events.GetDebugStatus:
+        if (!payload.rwiDebug && !payload.appDebug && !payload.tizenDebug) {
+          send(Events.CanLaunchInDebug);
+        } else {
+          send(Events.GetModules);
+        }
+        break;
+
+      case Events.CanLaunchInDebug:
+        if (payload === true) {
+          // The service restarts this app with the debugger attached,
+          // which is what lets it add the browser's script to every site.
+          send(Events.ReLaunchInDebug, { tvIP: webapis.network.getIp() });
+          setTimeout(function () {
+            tizen.application.getCurrentApplication().exit();
+          }, 200);
+        } else if (payload === null) {
+          setTimeout(function () { send(Events.CanLaunchInDebug); }, 300);
+        } else {
+          showHelp();
+        }
+        break;
+
+      case Events.GetModules:
+        if (payload === null) {
+          setTimeout(function () { send(Events.GetModules); }, 500);
+          break;
+        }
+        modules = payload;
+        send(Events.Ready);
+        if (hasPendingLaunch) {
+          hasPendingLaunch = false;
+          launch(pendingLaunch);
+        }
+        break;
+
+      case Events.CanLaunchModules:
+        if (modules) {
+          launch(payload);
+        } else {
+          pendingLaunch = payload;
+          hasPendingLaunch = true;
+        }
+        break;
+
+      case Events.Error:
+        setStatus('Помилка: ' + payload);
+        break;
+    }
+  }
+
+  window.addEventListener('keydown', function (e) {
+    if (e.keyCode === 10009) {
+      tizen.application.getCurrentApplication().exit();
+    }
+  });
+
+  connect();
+})();
+</script>
+</body>
+</html>

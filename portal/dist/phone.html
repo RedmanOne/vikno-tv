@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#10141e">
+<title>Vikno — ввід із телефона</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: #10141e;
+    color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  main {
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 24px 16px 40px;
+  }
+
+  h1 {
+    margin: 0 0 8px;
+    font-size: 26px;
+    line-height: 1.2;
+    font-weight: 700;
+  }
+
+  .lead {
+    margin: 0 0 20px;
+    color: #aeb6c9;
+    font-size: 15px;
+    line-height: 1.45;
+  }
+
+  #text {
+    display: block;
+    width: 100%;
+    min-height: 144px;
+    padding: 14px;
+    border: 1px solid #2b3347;
+    border-radius: 12px;
+    background: #171d2b;
+    color: #fff;
+    font-family: inherit;
+    font-size: 20px;
+    line-height: 1.4;
+    resize: vertical;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  #text::placeholder {
+    color: #7f899f;
+    opacity: 1;
+  }
+
+  #text:focus {
+    border-color: #4560E6;
+    box-shadow: 0 0 0 3px rgba(69, 96, 230, 0.35);
+  }
+
+  button {
+    font-family: inherit;
+    cursor: pointer;
+    border-radius: 12px;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .primary {
+    display: block;
+    width: 100%;
+    min-height: 56px;
+    margin-top: 14px;
+    padding: 12px 16px;
+    border: 0;
+    background: #4560E6;
+    color: #fff;
+    font-size: 18px;
+    font-weight: 600;
+  }
+
+  .primary:active:not(:disabled) {
+    background: #384fc7;
+  }
+
+  .secondary {
+    display: block;
+    width: 100%;
+    min-height: 48px;
+    margin-top: 10px;
+    padding: 10px 16px;
+    border: 1px solid #39435c;
+    background: transparent;
+    color: #fff;
+    font-size: 16px;
+  }
+
+  .secondary:active {
+    background: #1a2132;
+  }
+
+  .status {
+    min-height: 24px;
+    margin: 14px 0 0;
+    color: #c7cee0;
+    font-size: 15px;
+    line-height: 1.4;
+    overflow-wrap: break-word;
+  }
+
+  .status[data-tone="ok"] {
+    color: #7ee2a8;
+  }
+
+  .status[data-tone="error"] {
+    color: #ff9b9b;
+  }
+
+  .recent {
+    margin-top: 26px;
+  }
+
+  .recent[hidden] {
+    display: none;
+  }
+
+  h2 {
+    margin: 0 0 10px;
+    font-size: 18px;
+    line-height: 1.3;
+    font-weight: 600;
+  }
+
+  #recent {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  #recent li + li {
+    margin-top: 8px;
+  }
+
+  .recent-item {
+    display: block;
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid #2b3347;
+    background: #171d2b;
+    color: #fff;
+    font-size: 16px;
+    line-height: 1.4;
+    text-align: left;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .recent-item:active {
+    background: #1d2538;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ввід для телевізора</h1>
+  <p class="lead">Напишіть або надиктуйте текст — він з'явиться на телевізорі.</p>
+  <textarea id="text" rows="6" autofocus placeholder="Пошук, адреса сайту або будь-який текст" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+  <button id="send" class="primary" type="button" disabled>Надіслати на телевізор</button>
+  <button id="clear" class="secondary" type="button">Очистити</button>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <section id="recent-section" class="recent" hidden>
+    <h2>Нещодавнє</h2>
+    <ul id="recent"></ul>
+  </section>
+</main>
+<script>
+(function () {
+  'use strict';
+
+  // Request timeout and size limit for the recent list.
+  var XHR_TIMEOUT_MS = 8000;
+  var MAX_RECENT = 10;
+  var RECENT_STORAGE_KEY = 'vikno-phone-recent';
+
+  // User-facing messages.
+  var MSG_SENDING = 'Надсилаю…';
+  var MSG_FIELD = 'Текст вставлено в поле на телевізорі';
+  var MSG_SEARCH = 'Відкрито на телевізорі';
+  var MSG_REJECTED = 'Телевізор не прийняв текст. Відкрийте QR-код ще раз.';
+  var MSG_NO_RESPONSE = 'Телевізор не відповідає. Перевірте, що телефон у тій самій мережі Wi-Fi.';
+  var MSG_EMPTY = 'Спершу напишіть текст';
+  var MSG_NO_TOKEN = 'Відкрийте цю сторінку через QR-код на телевізорі';
+
+  var textarea = document.getElementById('text');
+  var sendButton = document.getElementById('send');
+  var clearButton = document.getElementById('clear');
+  var statusLine = document.getElementById('status');
+  var recentSection = document.getElementById('recent-section');
+  var recentList = document.getElementById('recent');
+
+  var token = getQueryParam('k');
+  var recentTexts = loadRecent();
+  var sending = false;
+
+  function getQueryParam(name) {
+    var search = window.location.search;
+    var parts;
+    var i;
+    var part;
+    var eq;
+    var rawKey;
+    var rawValue;
+
+    if (!search || search.charAt(0) !== '?') {
+      return '';
+    }
+    parts = search.substring(1).split('&');
+    for (i = 0; i < parts.length; i++) {
+      part = parts[i];
+      if (!part) {
+        continue;
+      }
+      eq = part.indexOf('=');
+      if (eq === -1) {
+        rawKey = part;
+        rawValue = '';
+      } else {
+        rawKey = part.substring(0, eq);
+        rawValue = part.substring(eq + 1);
+      }
+      if (decodeQueryPart(rawKey) === name) {
+        return decodeQueryPart(rawValue);
+      }
+    }
+    return '';
+  }
+
+  function decodeQueryPart(value) {
+    try {
+      return decodeURIComponent(value.replace(/\+/g, ' '));
+    } catch (error) {
+      return value;
+    }
+  }
+
+  function isBlank(value) {
+    return /^\s*$/.test(value);
+  }
+
+  function setStatus(message, tone) {
+    statusLine.textContent = message;
+    if (tone) {
+      statusLine.setAttribute('data-tone', tone);
+    } else {
+      statusLine.removeAttribute('data-tone');
+    }
+  }
+
+  function focusTextarea() {
+    textarea.focus();
+    if (textarea.setSelectionRange) {
+      try {
+        var end = textarea.value.length;
+        textarea.setSelectionRange(end, end);
+      } catch (error) {
+        // Some mobile browsers do not allow selecting programmatically.
+      }
+    }
+  }
+
+  function loadRecent() {
+    var raw;
+    var parsed;
+    var result = [];
+    var i;
+    var value;
+
+    try {
+      raw = window.localStorage.getItem(RECENT_STORAGE_KEY);
+      if (!raw) {
+        return result;
+      }
+      parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) {
+        return result;
+      }
+      for (i = 0; i < parsed.length && result.length < MAX_RECENT; i++) {
+        value = parsed[i];
+        if (typeof value === 'string' && !isBlank(value) && result.indexOf(value) === -1) {
+          result.push(value);
+        }
+      }
+    } catch (error) {
+      return [];
+    }
+    return result;
+  }
+
+  function saveRecent(items) {
+    try {
+      window.localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(items));
+    } catch (error) {
+      // Storage may be unavailable in private mode; the in-memory list still works.
+    }
+  }
+
+  function rememberText(value) {
+    var next = [value];
+    var i;
+
+    for (i = 0; i < recentTexts.length && next.length < MAX_RECENT; i++) {
+      if (recentTexts[i] !== value) {
+        next.push(recentTexts[i]);
+      }
+    }
+    recentTexts = next;
+    saveRecent(recentTexts);
+    renderRecent();
+  }
+
+  function fillFromRecent(value) {
+    textarea.value = value;
+    focusTextarea();
+  }
+
+  function makeRecentClickHandler(value) {
+    return function () {
+      fillFromRecent(value);
+    };
+  }
+
+  function renderRecent() {
+    var i;
+    var item;
+    var button;
+
+    while (recentList.firstChild) {
+      recentList.removeChild(recentList.firstChild);
+    }
+    if (recentTexts.length === 0) {
+      recentSection.hidden = true;
+      return;
+    }
+    for (i = 0; i < recentTexts.length; i++) {
+      item = document.createElement('li');
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'recent-item';
+      button.textContent = recentTexts[i];
+      button.addEventListener('click', makeRecentClickHandler(recentTexts[i]));
+      item.appendChild(button);
+      recentList.appendChild(item);
+    }
+    recentSection.hidden = false;
+  }
+
+  function restoreSendButton() {
+    sending = false;
+    sendButton.disabled = !token;
+  }
+
+  function handleSuccess(sentText, message) {
+    restoreSendButton();
+    setStatus(message, 'ok');
+    rememberText(sentText);
+    textarea.value = '';
+    focusTextarea();
+  }
+
+  function handleFailure(message) {
+    restoreSendButton();
+    setStatus(message, 'error');
+  }
+
+  function handleResponse(sentText, xhr) {
+    var data;
+    try {
+      data = JSON.parse(xhr.responseText);
+    } catch (error) {
+      handleFailure(MSG_NO_RESPONSE);
+      return;
+    }
+    if (!data || typeof data !== 'object') {
+      handleFailure(MSG_NO_RESPONSE);
+      return;
+    }
+    if (data.ok === true && data.where === 'field') {
+      handleSuccess(sentText, MSG_FIELD);
+      return;
+    }
+    if (data.ok === true && data.where === 'search') {
+      handleSuccess(sentText, MSG_SEARCH);
+      return;
+    }
+    if (data.ok === false) {
+      handleFailure(MSG_REJECTED);
+      return;
+    }
+    handleFailure(MSG_NO_RESPONSE);
+  }
+
+  function sendText() {
+    var value;
+    var xhr;
+
+    if (!token) {
+      setStatus(MSG_NO_TOKEN);
+      return;
+    }
+    if (sending) {
+      return;
+    }
+    value = textarea.value;
+    if (isBlank(value)) {
+      setStatus(MSG_EMPTY);
+      focusTextarea();
+      return;
+    }
+
+    sending = true;
+    sendButton.disabled = true;
+    setStatus(MSG_SENDING);
+
+    xhr = new XMLHttpRequest();
+    xhr.open('POST', '/send?k=' + encodeURIComponent(token), true);
+    xhr.timeout = XHR_TIMEOUT_MS;
+    xhr.setRequestHeader('Content-Type', 'text/plain;charset=utf-8');
+    xhr.onload = function () {
+      handleResponse(value, xhr);
+    };
+    xhr.onerror = function () {
+      handleFailure(MSG_NO_RESPONSE);
+    };
+    xhr.ontimeout = function () {
+      handleFailure(MSG_NO_RESPONSE);
+    };
+    xhr.onabort = function () {
+      handleFailure(MSG_NO_RESPONSE);
+    };
+    try {
+      xhr.send(value);
+    } catch (error) {
+      handleFailure(MSG_NO_RESPONSE);
+    }
+  }
+
+  function onTextareaKeyDown(event) {
+    var e = event || window.event;
+    var isEnter = e.key === 'Enter' || e.keyCode === 13;
+    var isComposing = e.isComposing || e.keyCode === 229;
+
+    if (isEnter && !e.shiftKey && !isComposing) {
+      if (e.preventDefault) {
+        e.preventDefault();
+      } else {
+        e.returnValue = false;
+      }
+      sendText();
+    }
+  }
+
+  function onClearClick() {
+    textarea.value = '';
+    focusTextarea();
+  }
+
+  if (!token) {
+    sendButton.disabled = true;
+    setStatus(MSG_NO_TOKEN);
+  } else {
+    sendButton.disabled = false;
+  }
+
+  sendButton.addEventListener('click', sendText);
+  clearButton.addEventListener('click', onClearClick);
+  textarea.addEventListener('keydown', onTextareaKeyDown);
+  renderRecent();
+}());
+</script>
+</body>
+</html>
