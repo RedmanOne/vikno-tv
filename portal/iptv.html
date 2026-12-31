@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, user-scalable=no">
+<title>Телебачення (IPTV)</title>
+<style>
+  /* IPTV screen of the TV browser: lists and groups on the left, channels on
+     the right, all driven by the remote control. */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; background: #10141e; color: #fff; overflow: hidden;
+               font-family: sans-serif; }
+
+  #header { position: absolute; left: 0; top: 0; right: 0; height: 120px; padding: 0 40px;
+            display: flex; align-items: center; }
+  #header h1 { font-size: 40px; font-weight: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  #main { position: absolute; left: 0; top: 120px; right: 0; bottom: 70px; display: flex; }
+  #left { width: 480px; padding: 6px 24px 0 32px; overflow: hidden; }
+  #right { flex: 1; position: relative; padding: 6px 32px 0 24px; overflow: hidden; }
+
+  .section-title { font-size: 26px; color: rgba(255, 255, 255, 0.6); margin: 14px 0 10px; }
+
+  .row { height: 62px; line-height: 56px; padding: 0 18px; margin-bottom: 8px; font-size: 26px;
+         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 10px;
+         border: 3px solid transparent; background: rgba(255, 255, 255, 0.07); }
+  .row.focused { background: #4560e6; border-color: #fff; }
+
+  #channelsScroll { position: absolute; left: 24px; right: 32px; top: 6px; bottom: 0; overflow: hidden; display: none; }
+  #channelsSpacer { position: relative; width: 100%; }
+  .channel-row { position: absolute; left: 0; right: 0; height: 76px; padding: 0 18px 0 14px;
+                 display: flex; align-items: center; border: 3px solid transparent; border-radius: 10px;
+                 background: rgba(255, 255, 255, 0.05); }
+  .channel-row.focused { background: #4560e6; border-color: #fff; }
+  .channel-logo { width: 64px; height: 64px; margin-right: 16px; flex-shrink: 0; object-fit: contain;
+                  border-radius: 6px; background: rgba(255, 255, 255, 0.08); }
+  .channel-name { flex: 1; min-width: 0; font-size: 28px; white-space: nowrap; overflow: hidden;
+                  text-overflow: ellipsis; }
+
+  #status { position: absolute; left: 60px; right: 60px; top: 6px; bottom: 0; display: none;
+            flex-direction: column; align-items: center; justify-content: center; text-align: center;
+            font-size: 32px; line-height: 1.4; }
+  .status-small { margin-top: 18px; font-size: 26px; color: rgba(255, 255, 255, 0.65);
+                  word-break: break-word; }
+
+  #form { position: absolute; left: 60px; right: 40px; top: 6px; display: none; }
+  .form-label { font-size: 26px; color: rgba(255, 255, 255, 0.7); margin: 16px 0 8px; }
+  .form-input { display: block; width: 100%; max-width: 1000px; height: 72px; padding: 0 20px;
+                font-size: 28px; font-family: inherit; color: #fff; background: #1c2233;
+                border: 3px solid transparent; border-radius: 10px; outline: none; }
+  .form-input.focused { background: #4560e6; border-color: #fff; }
+  .form-input::-webkit-input-placeholder { color: rgba(255, 255, 255, 0.5); }
+  .form-input::placeholder { color: rgba(255, 255, 255, 0.5); }
+  #formError { min-height: 40px; margin-top: 14px; font-size: 26px; color: #ffb4b4; max-width: 1000px; }
+  #formButtons { margin-top: 8px; }
+  #formPhone { display: none; margin-top: 28px; }
+  #formPhoneCode { float: left; width: 300px; height: 300px; border-radius: 10px; }
+  #formPhoneHint { margin-left: 330px; padding-top: 110px; max-width: 640px; font-size: 26px; color: rgba(255, 255, 255, 0.7); }
+  .form-button { display: inline-block; min-width: 240px; height: 72px; line-height: 66px; padding: 0 28px;
+                 margin-right: 20px; text-align: center; font-size: 28px; border: 3px solid transparent;
+                 border-radius: 10px; background: rgba(255, 255, 255, 0.12); outline: none; }
+  .form-button.focused { background: #4560e6; border-color: #fff; }
+
+  #hint { position: absolute; left: 0; right: 0; bottom: 0; height: 70px; padding: 0 40px;
+          line-height: 70px; font-size: 26px; background: #0b0f18; color: rgba(255, 255, 255, 0.85);
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<div id="header"><h1>Телебачення (IPTV)</h1></div>
+<div id="main">
+  <div id="left">
+    <div class="section-title">Списки</div>
+    <div id="lists"></div>
+    <div class="section-title">Групи</div>
+    <div id="groups"></div>
+  </div>
+  <div id="right">
+    <div id="channelsScroll">
+      <div id="channelsSpacer"><div id="channelsWindow"></div></div>
+    </div>
+    <div id="status"></div>
+    <div id="form">
+      <div class="form-label">Посилання на список (M3U)</div>
+      <input type="text" id="formUrl" class="form-input" placeholder="Посилання на список (M3U)" autocomplete="off">
+      <div class="form-label">Назва (необов'язково)</div>
+      <input type="text" id="formName" class="form-input" placeholder="Назва (необов'язково)" autocomplete="off">
+      <div id="formError"></div>
+      <div id="formButtons">
+        <div class="form-button" id="formSave" tabindex="-1">Зберегти</div>
+        <div class="form-button" id="formCancel" tabindex="-1">Скасувати</div>
+      </div>
+      <div id="formPhone"><canvas id="formPhoneCode"></canvas><div id="formPhoneHint">Щоб не набирати посилання пультом, наведіть камеру телефона на код і надішліть його звідти.</div></div>
+    </div>
+  </div>
+</div>
+<div id="hint"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 10009, ESC: 27,
+              BACKSPACE: 8, YELLOW: 405, CH_UP: 427, CH_DOWN: 428 };
+
+  var STATE_KEY = 'vikno-iptv';
+  var HOME_URL = '/portal/index.html';
+  var PLAYER_URL = '/portal/player.html';
+
+  var ROW_H = 84;                 // channel row pitch in pixels
+  var ROW_GAP = 4;                // visible gap between channel rows
+  var WINDOW_ROWS = 40;           // rows kept in the DOM around the focused channel
+  var EDGE_ROWS = 8;              // recenter the window when focus gets this close to its edge
+  var PAGE_ROWS = 10;             // CHANNEL UP / DOWN jump
+  var DELETE_CONFIRM_MS = 4000;   // second yellow press must come within this time
+  var ALL_GROUP = '*';            // sentinel for "Усі канали" (empty group key means "Без групи")
+
+  var NO_LISTS_TEXT = 'Додайте список каналів: посилання на файл M3U від вашого провайдера';
+  var LOADING_TEXT = 'Завантаження…';
+  var LOAD_ERROR_TEXT = 'Не вдалося завантажити список';
+  var EMPTY_TEXT = 'Немає каналів';
+
+  var listsEl = document.getElementById('lists');
+  var groupsEl = document.getElementById('groups');
+  var channelsScroll = document.getElementById('channelsScroll');
+  var channelsSpacer = document.getElementById('channelsSpacer');
+  var channelsWindow = document.getElementById('channelsWindow');
+  var statusEl = document.getElementById('status');
+  var hintEl = document.getElementById('hint');
+  var formEl = document.getElementById('form');
+  var formUrl = document.getElementById('formUrl');
+  var formName = document.getElementById('formName');
+  var formError = document.getElementById('formError');
+  var formSave = document.getElementById('formSave');
+  var formCancel = document.getElementById('formCancel');
+  var formItems = [formUrl, formName, formSave, formCancel];
+
+  var playlists = [];
+  var listsState = 'loading';     // 'loading' | 'ready'
+  var selectedListId = null;
+
+  var channels = [];
+  var channelsState = 'idle';     // 'idle' | 'loading' | 'ready' | 'error'
+  var errorText = '';
+  var groups = [];                // [{ key, label }]
+  var filtered = [];              // indices into channels for the selected group
+  var selectedGroupKey = ALL_GROUP;
+  var loadToken = 0;
+
+  var zone = 'lists';             // 'lists' | 'groups' | 'channels' | 'form'
+  var listIndex = 0;
+  var groupIndex = 0;
+  var channelIndex = 0;
+  var formFocus = 0;
+
+  var listRows = [];
+  var groupRows = [];
+
+  var rowsBuilt = false;
+  var windowStart = 0;
+  var windowEnd = 0;
+  var windowCount = -1;
+  var rowEls = [];
+
+  var pendingDeleteId = null;
+  var pendingTimer = null;
+  var saving = false;
+
+  function request(url, callback) {
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', url, true);
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      callback(xhr.status, xhr.responseText || '');
+    };
+    xhr.send();
+  }
+
+  function clearNode(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function clamp(value, min, max) {
+    if (value < min) return min;
+    if (value > max) return max;
+    return value;
+  }
+
+  function trim(text) {
+    return String(text).replace(/^\s+|\s+$/g, '');
+  }
+
+  function loadState() {
+    try {
+      var raw = localStorage.getItem(STATE_KEY);
+      if (!raw) return null;
+      var data = JSON.parse(raw);
+      return data && typeof data === 'object' ? data : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STATE_KEY, JSON.stringify({
+        list: selectedListId,
+        group: selectedGroupKey,
+        ch: channelIndex
+      }));
+    } catch (err) {
+      // Storage is full or off; remembering the position is a convenience only
+    }
+  }
+
+  function isTextInputFocused() {
+    var active = document.activeElement;
+    return !!(active && active.tagName === 'INPUT');
+  }
+
+  function hostOf(url) {
+    var a = document.createElement('a');
+    a.href = url;
+    return a.hostname || '';
+  }
+
+  // ---- Data ----
+
+  function buildGroups(list) {
+    if (!list.length) return [];
+    var result = [{ key: ALL_GROUP, label: 'Усі канали' }];
+    var seen = {};
+    var hasEmpty = false;
+    for (var i = 0; i < list.length; i++) {
+      var group = list[i].group || '';
+      if (group === '') { hasEmpty = true; continue; }
+      if (!Object.prototype.hasOwnProperty.call(seen, group)) {
+        seen[group] = true;
+        result.push({ key: group, label: group });
+      }
+    }
+    if (hasEmpty) result.push({ key: '', label: 'Без групи' });
+    return result;
+  }
+
+  function findGroupIndex(key) {
+    for (var i = 0; i < groups.length; i++) {
+      if (groups[i].key === key) return i;
+    }
+    return -1;
+  }
+
+  function computeFiltered() {
+    var result = [];
+    for (var i = 0; i < channels.length; i++) {
+      if (selectedGroupKey === ALL_GROUP || (channels[i].group || '') === selectedGroupKey) {
+        result.push(i);
+      }
+    }
+    return result;
+  }
+
+  function startPlaylist(id, index, restore) {
+    selectedListId = id;
+    listIndex = index;
+    selectedGroupKey = ALL_GROUP;
+    channels = [];
+    groups = [];
+    filtered = [];
+    channelIndex = 0;
+    groupIndex = 0;
+    channelsState = 'loading';
+    errorText = '';
+    rowsBuilt = false;
+    windowCount = -1;
+    loadToken++;
+    var token = loadToken;
+    if (!restore) saveState();
+    renderAll();
+
+    request('/api/iptv/channels?id=' + encodeURIComponent(id), function (status, text) {
+      if (token !== loadToken) return;
+      var data = null;
+      if (status === 200) {
+        try { data = JSON.parse(text); } catch (err) { data = null; }
+      }
+      if (status !== 200) {
+        channelsState = 'error';
+        errorText = text;
+        channels = [];
+        groups = [];
+        filtered = [];
+        renderAll();
+        return;
+      }
+      if (!data || !(data.channels instanceof Array)) {
+        channelsState = 'error';
+        errorText = '';
+        renderAll();
+        return;
+      }
+      channels = data.channels;
+      groups = buildGroups(channels);
+      var groupKey = ALL_GROUP;
+      if (restore && typeof restore.group === 'string' && findGroupIndex(restore.group) >= 0) {
+        groupKey = restore.group;
+      }
+      selectedGroupKey = groupKey;
+      var gi = findGroupIndex(groupKey);
+      groupIndex = gi >= 0 ? gi : 0;
+      filtered = computeFiltered();
+      var want = (restore && typeof restore.ch === 'number') ? restore.ch : 0;
+      channelIndex = filtered.length ? clamp(want, 0, filtered.length - 1) : 0;
+      channelsState = 'ready';
+      if (restore && restore.toChannels) {
+        if (filtered.length) zone = 'channels';
+        else if (groups.length) zone = 'groups';
+        else zone = 'lists';
+      }
+      saveState();
+      renderAll();
+    });
+  }
+
+  function loadPlaylists() {
+    listsState = 'loading';
+    renderAll();
+    var saved = loadState();
+    request('/api/iptv', function (status, text) {
+      var list = null;
+      if (status === 200) {
+        try { list = JSON.parse(text); } catch (err) { list = null; }
+      }
+      if (!(list instanceof Array)) list = [];
+      playlists = list;
+      listsState = 'ready';
+
+      if (!playlists.length) {
+        selectedListId = null;
+        channels = [];
+        groups = [];
+        filtered = [];
+        channelsState = 'idle';
+        errorText = '';
+        zone = 'lists';
+        listIndex = 0;
+        renderAll();
+        return;
+      }
+
+      var chosenIndex = 0;
+      var restored = false;
+      if (saved && saved.list !== null && saved.list !== undefined) {
+        for (var i = 0; i < playlists.length; i++) {
+          if (String(playlists[i].id) === String(saved.list)) {
+            chosenIndex = i;
+            restored = true;
+            break;
+          }
+        }
+      }
+      listIndex = chosenIndex;
+      var restore = null;
+      if (restored) {
+        restore = {
+          group: typeof saved.group === 'string' ? saved.group : ALL_GROUP,
+          ch: typeof saved.ch === 'number' ? saved.ch : 0,
+          toChannels: true
+        };
+      }
+      startPlaylist(playlists[chosenIndex].id, chosenIndex, restore);
+    });
+  }
+
+  // ---- Rendering ----
+
+  function renderLists() {
+    clearNode(listsEl);
+    listRows = [];
+    for (var i = 0; i < playlists.length; i++) {
+      var row = document.createElement('div');
+      row.className = 'row';
+      row.textContent = playlists[i].name || playlists[i].url || '';
+      listsEl.appendChild(row);
+      listRows.push(row);
+    }
+    var add = document.createElement('div');
+    add.className = 'row';
+    add.textContent = '+ Додати список';
+    listsEl.appendChild(add);
+    listRows.push(add);
+  }
+
+  function renderGroups() {
+    clearNode(groupsEl);
+    groupRows = [];
+    for (var i = 0; i < groups.length; i++) {
+      var row = document.createElement('div');
+      row.className = 'row';
+      row.textContent = groups[i].label;
+      groupsEl.appendChild(row);
+      groupRows.push(row);
+    }
+  }
+
+  function updateLeftFocus() {
+    var i;
+    for (i = 0; i < listRows.length; i++) {
+      listRows[i].className = 'row' + (zone === 'lists' && listIndex === i ? ' focused' : '');
+    }
+    for (i = 0; i < groupRows.length; i++) {
+      groupRows[i].className = 'row' + (zone === 'groups' && groupIndex === i ? ' focused' : '');
+    }
+  }
+
+  function updateFormFocus() {
+    for (var i = 0; i < formItems.length; i++) {
+      var base = i < 2 ? 'form-input' : 'form-button';
+      formItems[i].className = base + (zone === 'form' && formFocus === i ? ' focused' : '');
+    }
+  }
+
+  function focusFormItem() {
+    var item = formItems[formFocus];
+    if (item && item.focus) item.focus();
+  }
+
+  function updateHint() {
+    var text = '';
+    if (zone === 'lists' && listIndex < playlists.length) {
+      var item = playlists[listIndex];
+      if (pendingDeleteId !== null && pendingDeleteId === item.id) {
+        text = 'Натисніть жовту ще раз, щоб видалити «' + (item.name || item.url || '') + '»';
+      } else {
+        text = 'OK — відкрити · Жовта кнопка — видалити список';
+      }
+    } else if (zone === 'channels') {
+      text = 'OK — дивитися · Назад — до груп';
+    }
+    hintEl.textContent = text;
+  }
+
+  function showStatus(main, small) {
+    clearNode(statusEl);
+    var line = document.createElement('div');
+    line.textContent = main;
+    statusEl.appendChild(line);
+    if (small) {
+      var extra = document.createElement('div');
+      extra.className = 'status-small';
+      extra.textContent = small;
+      statusEl.appendChild(extra);
+    }
+    statusEl.style.display = 'flex';
+  }
+
+  function rebuildWindow() {
+    windowCount = filtered.length;
+    rowEls = [];
+    clearNode(channelsWindow);
+    channelsSpacer.style.height = (filtered.length * ROW_H) + 'px';
+    for (var i = windowStart; i < windowEnd; i++) {
+      var ch = channels[filtered[i]];
+      var row = document.createElement('div');
+      row.className = 'channel-row';
+      row.style.top = (i * ROW_H + ROW_GAP) + 'px';
+      if (ch.logo) {
+        var img = document.createElement('img');
+        img.className = 'channel-logo';
+        img.src = ch.logo;
+        img.onerror = function () { this.style.display = 'none'; };
+        row.appendChild(img);
+      }
+      var name = document.createElement('span');
+      name.className = 'channel-name';
+      name.textContent = ch.name || '';
+      row.appendChild(name);
+      channelsWindow.appendChild(row);
+      rowEls[i] = row;
+    }
+    rowsBuilt = true;
+  }
+
+  function updateChannelFocusClasses() {
+    if (!rowsBuilt) return;
+    for (var i = windowStart; i < windowEnd; i++) {
+      var row = rowEls[i];
+      if (!row) continue;
+      row.className = 'channel-row' + (zone === 'channels' && i === channelIndex ? ' focused' : '');
+    }
+  }
+
+  function scrollToFocus() {
+    var viewH = channelsScroll.clientHeight;
+    if (!viewH) viewH = 880;
+    var top = channelIndex * ROW_H;
+    var bottom = top + ROW_H;
+    var scrollTop = channelsScroll.scrollTop;
+    if (top < scrollTop) scrollTop = top;
+    else if (bottom > scrollTop + viewH) scrollTop = bottom - viewH;
+    var max = filtered.length * ROW_H - viewH;
+    if (max < 0) max = 0;
+    if (scrollTop > max) scrollTop = max;
+    if (scrollTop < 0) scrollTop = 0;
+    channelsScroll.scrollTop = scrollTop;
+  }
+
+  function renderChannelWindow(force) {
+    var count = filtered.length;
+    if (!count) {
+      rowsBuilt = false;
+      clearNode(channelsWindow);
+      return;
+    }
+    var need = force || !rowsBuilt || windowCount !== count ||
+               channelIndex < windowStart || channelIndex >= windowEnd || windowEnd > count;
+    if (!need && count > WINDOW_ROWS &&
+        (channelIndex < windowStart + EDGE_ROWS || channelIndex >= windowEnd - EDGE_ROWS)) {
+      var desired = channelIndex - Math.floor(WINDOW_ROWS / 2);
+      if (desired < 0) desired = 0;
+      if (desired + WINDOW_ROWS > count) desired = count - WINDOW_ROWS;
+      if (desired !== windowStart) need = true;
+    }
+    if (need) {
+      var start = channelIndex - Math.floor(WINDOW_ROWS / 2);
+      if (start < 0) start = 0;
+      if (start + WINDOW_ROWS > count) start = count - WINDOW_ROWS;
+      if (start < 0) start = 0;
+      windowStart = start;
+      windowEnd = Math.min(count, start + WINDOW_ROWS);
+      rebuildWindow();
+    }
+    updateChannelFocusClasses();
+    scrollToFocus();
+  }
+
+  function renderRight() {
+    if (zone === 'form') {
+      formEl.style.display = 'block';
+      channelsScroll.style.display = 'none';
+      statusEl.style.display = 'none';
+      return;
+    }
+    formEl.style.display = 'none';
+    if (listsState === 'loading' || channelsState === 'loading') {
+      channelsScroll.style.display = 'none';
+      showStatus(LOADING_TEXT, '');
+      return;
+    }
+    if (!playlists.length) {
+      channelsScroll.style.display = 'none';
+      showStatus(NO_LISTS_TEXT, '');
+      return;
+    }
+    if (channelsState === 'error') {
+      channelsScroll.style.display = 'none';
+      showStatus(LOAD_ERROR_TEXT, errorText);
+      return;
+    }
+    if (channelsState === 'ready' && filtered.length) {
+      statusEl.style.display = 'none';
+      channelsScroll.style.display = 'block';
+      renderChannelWindow(true);
+      return;
+    }
+    channelsScroll.style.display = 'none';
+    showStatus(EMPTY_TEXT, '');
+  }
+
+  function renderAll() {
+    renderLists();
+    renderGroups();
+    updateLeftFocus();
+    renderRight();
+    updateHint();
+  }
+
+  function cancelPending() {
+    if (pendingTimer !== null) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    if (pendingDeleteId !== null) {
+      pendingDeleteId = null;
+      updateHint();
+    }
+  }
+
+  function pressYellow() {
+    var item = playlists[listIndex];
+    if (pendingDeleteId === item.id) {
+      var id = item.id;
+      cancelPending();
+      removePlaylist(id);
+      return true;
+    }
+    pendingDeleteId = item.id;
+    pendingTimer = setTimeout(function () {
+      pendingTimer = null;
+      pendingDeleteId = null;
+      updateHint();
+    }, DELETE_CONFIRM_MS);
+    updateHint();
+    return true;
+  }
+
+  function removePlaylist(id) {
+    request('/api/iptv/remove?id=' + encodeURIComponent(id), function (status, text) {
+      var list = null;
+      if (status === 200) {
+        try { list = JSON.parse(text); } catch (err) { list = null; }
+      }
+      if (!(list instanceof Array)) return;
+      var wasSelected = (selectedListId === id);
+      var oldIndex = 0;
+      for (var i = 0; i < playlists.length; i++) {
+        if (playlists[i].id === id) { oldIndex = i; break; }
+      }
+      playlists = list;
+      if (wasSelected) {
+        if (playlists.length) {
+          var nextIndex = oldIndex;
+          if (nextIndex >= playlists.length) nextIndex = playlists.length - 1;
+          listIndex = nextIndex;
+          startPlaylist(playlists[nextIndex].id, nextIndex, null);
+        } else {
+          selectedListId = null;
+          channels = [];
+          groups = [];
+          filtered = [];
+          channelIndex = 0;
+          groupIndex = 0;
+          channelsState = 'idle';
+          errorText = '';
+          loadToken++;
+          zone = 'lists';
+          listIndex = 0;
+          saveState();
+          renderAll();
+        }
+      } else {
+        if (listIndex > playlists.length) listIndex = playlists.length;
+        renderLists();
+        renderGroups();
+        updateLeftFocus();
+        updateHint();
+      }
+    });
+  }
+
+  // ---- Focus moves ----
+
+  function enterChannels() {
+    if (channelsState !== 'ready' || !filtered.length) return false;
+    zone = 'channels';
+    channelIndex = clamp(channelIndex, 0, filtered.length - 1);
+    updateLeftFocus();
+    renderChannelWindow(true);
+    updateHint();
+    saveState();
+    return true;
+  }
+
+  function leaveChannelsToGroups() {
+    zone = 'groups';
+    var idx = findGroupIndex(selectedGroupKey);
+    groupIndex = idx >= 0 ? idx : 0;
+    updateLeftFocus();
+    updateChannelFocusClasses();
+    updateHint();
+    saveState();
+  }
+
+  function handleBack() {
+    if (zone === 'form') { closeForm(); return; }
+    if (zone === 'channels') { leaveChannelsToGroups(); return; }
+    window.location.href = HOME_URL;
+  }
+
+  function handleFormKey(code, event) {
+    if (code === KEY.UP) {
+      if (formFocus > 0) {
+        formFocus--;
+        updateFormFocus();
+        focusFormItem();
+      }
+      return true;
+    }
+    if (code === KEY.DOWN) {
+      if (formFocus < formItems.length - 1) {
+        formFocus++;
+        updateFormFocus();
+        focusFormItem();
+      }
+      return true;
+    }
+    if (code === KEY.OK) {
+      if (event.repeat) return true;
+      if (formFocus === 2) saveForm();
+      else if (formFocus === 3) closeForm();
+      return true;
+    }
+    return false;
+  }
+
+  function handleChannelsKey(code, event) {
+    if (code === KEY.UP || code === KEY.DOWN || code === KEY.CH_UP || code === KEY.CH_DOWN) {
+      if (channelsState !== 'ready' || !filtered.length) return true;
+      var next = channelIndex;
+      if (code === KEY.UP) next--;
+      else if (code === KEY.DOWN) next++;
+      else if (code === KEY.CH_UP) next -= PAGE_ROWS;
+      else next += PAGE_ROWS;
+      next = clamp(next, 0, filtered.length - 1);
+      if (next !== channelIndex) {
+        channelIndex = next;
+        renderChannelWindow(false);
+        saveState();
+      }
+      return true;
+    }
+    if (code === KEY.OK) {
+      if (event.repeat) return true;
+      if (channelsState === 'ready' && filtered.length) {
+        saveState();
+        window.location.href = PLAYER_URL + '?list=' + encodeURIComponent(selectedListId) +
+                               '&ch=' + filtered[channelIndex];
+      }
+      return true;
+    }
+    if (code === KEY.LEFT) {
+      leaveChannelsToGroups();
+      return true;
+    }
+    return false;
+  }
+
+  function handleLeftKey(code, event) {
+    if (code === KEY.UP) {
+      if (zone === 'lists') {
+        if (listIndex > 0) listIndex--;
+      } else {
+        if (groupIndex > 0) groupIndex--;
+        else { zone = 'lists'; listIndex = playlists.length; }
+      }
+      updateLeftFocus();
+      updateHint();
+      return true;
+    }
+    if (code === KEY.DOWN) {
+      if (zone === 'lists') {
+        if (listIndex < playlists.length) listIndex++;
+        else if (groups.length) { zone = 'groups'; groupIndex = 0; }
+      } else {
+        if (groupIndex < groups.length - 1) groupIndex++;
+      }
+      updateLeftFocus();
+      updateHint();
+      return true;
+    }
+    if (code === KEY.RIGHT) {
+      if (channelsState === 'ready' && filtered.length) enterChannels();
+      return true;
+    }
+    if (code === KEY.OK) {
+      if (event.repeat) return true;
+      if (zone === 'lists') {
+        if (listIndex < playlists.length) {
+          startPlaylist(playlists[listIndex].id, listIndex, null);
+        } else {
+          openForm();
+        }
+      } else if (groups.length) {
+        selectedGroupKey = groups[groupIndex].key;
+        filtered = computeFiltered();
+        channelIndex = 0;
+        rowsBuilt = false;
+        windowCount = -1;
+        zone = 'channels';
+        saveState();
+        updateLeftFocus();
+        updateHint();
+        renderRight();
+      }
+      return true;
+    }
+    if (code === KEY.YELLOW) {
+      if (zone === 'lists' && listIndex < playlists.length) return pressYellow();
+      return false;
+    }
+    return false;
+  }
+
+  // ---- Add form ----
+
+  function openForm() {
+    cancelPending();
+    zone = 'form';
+    formFocus = 0;
+    saving = false;
+    formError.textContent = '';
+    formUrl.value = '';
+    formName.value = '';
+    renderRight();
+    updateLeftFocus();
+    updateHint();
+    updateFormFocus();
+    focusFormItem();
+  }
+
+  function closeForm() {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    formError.textContent = '';
+    saving = false;
+    zone = 'lists';
+    listIndex = playlists.length;
+    renderAll();
+  }
+
+  function saveForm() {
+    if (saving) return;
+    var url = trim(formUrl.value);
+    var name = trim(formName.value);
+    if (!url) {
+      formError.textContent = 'Вкажіть посилання на список';
+      return;
+    }
+    if (!name) name = hostOf(url) || url;
+    saving = true;
+    request('/api/iptv/add?url=' + encodeURIComponent(url) + '&name=' + encodeURIComponent(name),
+      function (status, text) {
+        saving = false;
+        if (zone !== 'form') return;
+        if (status !== 200) {
+          formError.textContent = text || 'Не вдалося додати список';
+          return;
+        }
+        var list = null;
+        try { list = JSON.parse(text); } catch (err) { list = null; }
+        if (!(list instanceof Array)) {
+          formError.textContent = 'Не вдалося додати список';
+          return;
+        }
+        var oldIds = {};
+        var i;
+        for (i = 0; i < playlists.length; i++) oldIds[playlists[i].id] = true;
+        playlists = list;
+        listsState = 'ready';
+        var newId = null;
+        for (i = 0; i < list.length; i++) {
+          if (!oldIds[list[i].id]) newId = list[i].id;
+        }
+        if (newId === null && list.length) newId = list[list.length - 1].id;
+        var newIndex = 0;
+        for (i = 0; i < list.length; i++) {
+          if (list[i].id === newId) { newIndex = i; break; }
+        }
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        formError.textContent = '';
+        zone = 'lists';
+        listIndex = newIndex;
+        if (newId !== null) startPlaylist(newId, newIndex, null);
+        else renderAll();
+      });
+  }
+
+  // ---- Remote keys ----
+
+  function onKey(event) {
+    var code = event.keyCode;
+    var handled = false;
+    var inputFocused = isTextInputFocused();
+
+    // Any key other than the confirming second yellow cancels a pending delete
+    var sameYellow = code === KEY.YELLOW && zone === 'lists' && listIndex < playlists.length &&
+                     pendingDeleteId !== null && playlists[listIndex].id === pendingDeleteId;
+    if (pendingDeleteId !== null && !sameYellow) cancelPending();
+
+    var isBack = code === KEY.BACK ||
+                 ((code === KEY.ESC || code === KEY.BACKSPACE) && !inputFocused);
+    if (isBack) {
+      handleBack();
+      handled = true;
+    } else if (zone === 'form') {
+      handled = handleFormKey(code, event);
+    } else if (zone === 'channels') {
+      handled = handleChannelsKey(code, event);
+    } else {
+      handled = handleLeftKey(code, event);
+    }
+    if (handled) event.preventDefault();
+  }
+
+  document.addEventListener('keydown', onKey, true);
+  loadPlaylists();
+
+  // ---- Link from a phone: the form shows a QR code, the phone sends the text
+  var PHONE_CODE_PIXELS = 300;
+  var PHONE_QUIET_SQUARES = 2;
+
+  function drawPhoneCode(rows) {
+    var canvas = document.getElementById('formPhoneCode');
+    var squares = rows.length + PHONE_QUIET_SQUARES * 2;
+    var step = Math.floor(PHONE_CODE_PIXELS / squares);
+    canvas.width = canvas.height = step * squares;
+    var ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#000';
+    for (var row = 0; row < rows.length; row++) {
+      for (var col = 0; col < rows[row].length; col++) {
+        if (rows[row].charAt(col) === '1') {
+          ctx.fillRect((col + PHONE_QUIET_SQUARES) * step, (row + PHONE_QUIET_SQUARES) * step, step, step);
+        }
+      }
+    }
+    document.getElementById('formPhone').style.display = 'block';
+  }
+
+  (function loadPhoneCode() {
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', '/api/phone', true);
+    xhr.onload = function() {
+      try {
+        var info = JSON.parse(xhr.responseText);
+        if (info.rows) drawPhoneCode(info.rows);
+      } catch (err) {
+        // No code: the form still works with the remote
+      }
+    };
+    xhr.send();
+  })();
+
+  // The service calls this with the text the phone sent
+  window.__viknoPhoneText = function(text) {
+    if (zone !== 'form') openForm();
+    var target = formFocus === 1 ? formName : formUrl;
+    target.value = text;
+    return 'field';
+  };
+
+})();
+</script>
+</body>
+</html>

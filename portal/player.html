@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, user-scalable=no">
+<title>Vikno</title>
+<style>
+  /* The app's own video player. Layout and behaviour follow the BrowseHere
+     TV browser: title on top, time bar and round buttons at the bottom. */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; background: #000; overflow: hidden; font-family: sans-serif; color: #fff; }
+  video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; }
+
+  #controls { position: absolute; left: 0; top: 0; right: 0; bottom: 0; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+  #controls.shown { opacity: 1; }
+  #top { position: absolute; left: 0; top: 0; right: 0; height: 240px; padding: 80px 80px 0;
+         background: linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0)); }
+  #title { font-size: 38px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #badge { display: inline-block; margin-top: 14px; padding: 4px 14px; font-size: 22px; border-radius: 6px;
+           background: rgba(255, 255, 255, 0.2); }
+  #badge.live { background: #d63031; }
+  #bottom { position: absolute; left: 0; right: 0; bottom: 0; height: 456px; padding: 190px 80px 0;
+            background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.6) 55%); }
+
+  #timeline { display: flex; align-items: center; font-size: 28px; }
+  #bar { flex: 1; height: 8px; margin: 0 28px; border-radius: 4px; background: rgba(255, 255, 255, 0.3); position: relative; }
+  #bar.focused { height: 14px; box-shadow: 0 0 0 3px #fff; }
+  #played { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 4px; background: #4560e6; }
+  #knob { position: absolute; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%;
+          background: #fff; left: 0; display: none; }
+  #bar.focused #knob { display: block; }
+
+  #buttons { margin-top: 46px; height: 80px; position: relative; text-align: center; }
+  .button { display: inline-block; width: 80px; height: 80px; margin: 0 22px; border-radius: 50%; line-height: 80px;
+            font-size: 26px; background: rgba(255, 255, 255, 0.16); vertical-align: top; }
+  .button.focused { background: #fff; color: #000; }
+  .button.off { opacity: 0.35; }
+  #speed, #quality { position: absolute; right: 0; top: 0; width: auto; min-width: 130px; padding: 0 26px; border-radius: 40px; margin: 0; }
+  #quality { right: 160px; display: none; }
+
+  #spinner { position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; margin: -48px 0 0 -48px;
+             border: 8px solid rgba(255, 255, 255, 0.25); border-top-color: #fff; border-radius: 50%;
+             animation: spin 0.9s linear infinite; display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #message { position: absolute; left: 0; right: 0; top: 44%; text-align: center; font-size: 34px; display: none; padding: 0 160px; }
+  #message small { display: block; margin-top: 22px; font-size: 24px; color: rgba(255, 255, 255, 0.6); }
+  #note { position: absolute; left: 50%; top: 120px; transform: translateX(-50%); padding: 14px 30px; font-size: 26px;
+          border-radius: 30px; background: rgba(0, 0, 0, 0.7); display: none; }
+</style>
+</head>
+<body>
+<video id="video" autoplay></video>
+<div id="spinner"></div>
+<div id="message"></div>
+<div id="note"></div>
+<div id="controls">
+  <div id="top">
+    <div id="title"></div>
+    <div id="badge"></div>
+  </div>
+  <div id="bottom">
+    <div id="timeline">
+      <span id="now">0:00</span>
+      <div id="bar"><div id="played"></div><div id="knob"></div></div>
+      <span id="total">0:00</span>
+    </div>
+    <div id="buttons">
+      <div class="button" id="rewind">−5</div>
+      <div class="button" id="play">▶</div>
+      <div class="button" id="forward">+15</div>
+      <div class="button" id="quality"></div>
+      <div class="button" id="speed">1×</div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+
+  var HIDE_AFTER_MS = 5000;          // controls hide after this long without a key
+  var SCRUB_COMMIT_MS = 1000;        // a scrub on the time bar applies after this pause
+  var SCRUB_PARTS = 20;              // one arrow press on the bar moves 1/20 of the video
+  var REWIND_SEC = 5;
+  var FORWARD_SEC = 15;
+  var SPEEDS = [0.5, 1, 1.25, 1.5, 2, 2.5, 3];
+  var START_TIMEOUT_MS = 15000;      // no picture by then: try the other way of loading
+  var RESUME_MIN_SEC = 10;           // do not resume this close to the start...
+  var RESUME_END_GAP_SEC = 30;       // ...or to the end
+  var SAVE_EVERY_MS = 5000;
+  var RESUME_KEY = 'vikno-resume';
+  var MAX_RESUME_ENTRIES = 100;
+
+  var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 10009, ESC: 27,
+              PLAY: 415, PAUSE: 19, PLAY_PAUSE: 10252, STOP: 413, FORWARD: 417, REWIND: 412,
+              CHANNEL_UP: 427, CHANNEL_DOWN: 428 };
+
+  var video = document.getElementById('video');
+  var controls = document.getElementById('controls');
+  var bar = document.getElementById('bar');
+  var buttonIds = ['rewind', 'play', 'forward', 'speed'];   // 'quality' joins when the page had several videos
+
+  var info = null;
+  var sources = [];        // addresses to try, in order
+  var sourceIndex = 0;
+  var started = false;
+  var startTimer = null;
+  var hideTimer = null;
+  var isShown = false;
+  var focus = 'play';      // 'bar' or a button id
+  var scrubTo = null;      // position picked on the bar, not yet applied
+  var scrubTimer = null;
+  var speedIndex = 1;
+  var noteTimer = null;
+
+  function el(id) { return document.getElementById(id); }
+
+  function formatTime(seconds) {
+    if (!isFinite(seconds) || seconds < 0) seconds = 0;
+    var s = Math.floor(seconds % 60), m = Math.floor(seconds / 60) % 60, h = Math.floor(seconds / 3600);
+    return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function isLive() {
+    return !!(info && info.live) || video.duration === Infinity;
+  }
+
+  function note(text) {
+    var box = el('note');
+    box.textContent = text;
+    box.style.display = 'block';
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(function () { box.style.display = 'none'; }, 2500);
+  }
+
+  function showMessage(text, hint) {
+    el('spinner').style.display = 'none';
+    var box = el('message');
+    box.textContent = text;
+    if (hint) {
+      var small = document.createElement('small');
+      small.textContent = hint;
+      box.appendChild(small);
+    }
+    box.style.display = 'block';
+  }
+
+  // ---- Loading ----
+
+  function trySource() {
+    started = false;
+    el('message').style.display = 'none';
+    el('spinner').style.display = 'block';
+    video.src = sources[sourceIndex];
+    video.load();
+    var promise = video.play();
+    if (promise && promise.catch) promise.catch(function () { });
+    clearTimeout(startTimer);
+    startTimer = setTimeout(function () { if (!started) nextSource(); }, START_TIMEOUT_MS);
+  }
+
+  function nextSource() {
+    clearTimeout(startTimer);
+    if (started) {
+      showMessage('Відтворення зупинилося через помилку', 'Натисніть «Назад», щоб повернутися на сайт');
+      return;
+    }
+    sourceIndex++;
+    if (sourceIndex < sources.length) {
+      trySource();
+    } else {
+      showMessage('Не вдалося відтворити це відео', 'Натисніть «Назад», щоб повернутися на сайт');
+    }
+  }
+
+  function loadInfo() {
+    var search = window.location.search;
+    var id = (/[?&]id=([^&#]+)/.exec(search) || [])[1];
+    var list = (/[?&]list=([^&#]+)/.exec(search) || [])[1];
+    var channel = (/[?&]ch=(\d+)/.exec(search) || [])[1];
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', '/api/video?' + (list ? 'list=' + list + '&ch=' + (channel || 0) : 'id=' + (id || '')), true);
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      try {
+        info = xhr.status === 200 ? JSON.parse(xhr.responseText) : null;
+      } catch (err) {
+        info = null;
+      }
+      if (!info) {
+        showMessage('Це відео вже недоступне', 'Натисніть «Назад» і відкрийте його зі сторінки ще раз');
+        return;
+      }
+      el('title').textContent = info.title || info.pageUrl || '';
+      el('badge').textContent = info.label || '';
+      if (info.live) el('badge').className = 'live';
+      if (info.channels) el('badge').textContent = 'Канал ' + (info.channel + 1) + ' з ' + info.channels;
+      if (info.others && info.others.length > 1) {
+        el('quality').style.display = 'inline-block';
+        el('quality').textContent = info.label;
+        buttonIds = ['rewind', 'play', 'forward', 'quality', 'speed'];
+      }
+      // Straight from the site first; if it refuses, through the app, which
+      // repeats the headers the site itself used.
+      sources = [info.direct, info.relayed];
+      trySource();
+      showControls();
+    };
+    xhr.send();
+  }
+
+  // ---- Resume ----
+
+  function readResume() {
+    try {
+      return JSON.parse(localStorage.getItem(RESUME_KEY)) || {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function resumeId() {
+    // By page, so the place is kept when the quality is switched
+    return info ? (info.pageUrl || info.direct.split('?')[0]) : '';
+  }
+
+  function savePosition() {
+    if (!info || isLive() || !started || !isFinite(video.duration)) return;
+    var all = readResume();
+    var id = resumeId();
+    if (video.currentTime < RESUME_MIN_SEC || video.currentTime > video.duration - RESUME_END_GAP_SEC) {
+      delete all[id];
+    } else {
+      all[id] = { at: Math.floor(video.currentTime), saved: Date.now() };
+    }
+    var ids = Object.keys(all);
+    if (ids.length > MAX_RESUME_ENTRIES) {
+      ids.sort(function (a, b) { return all[a].saved - all[b].saved; });
+      delete all[ids[0]];
+    }
+    try {
+      localStorage.setItem(RESUME_KEY, JSON.stringify(all));
+    } catch (err) {
+      // Storage is full or off; resuming is a convenience only
+    }
+  }
+
+  function resume() {
+    var saved = readResume()[resumeId()];
+    if (saved && !isLive() && saved.at < video.duration - RESUME_END_GAP_SEC) {
+      video.currentTime = saved.at;
+      note('Продовжено з ' + formatTime(saved.at));
+    }
+  }
+
+  // ---- Controls ----
+
+  function render() {
+    var live = isLive();
+    var duration = isFinite(video.duration) ? video.duration : 0;
+    var position = scrubTo !== null ? scrubTo : video.currentTime;
+    var part = duration ? Math.min(1, position / duration) : 0;
+
+    el('now').textContent = formatTime(position);
+    el('total').textContent = live ? 'Наживо' : formatTime(duration);
+    el('played').style.width = (part * 100) + '%';
+    el('knob').style.left = (part * 100) + '%';
+    el('play').textContent = video.paused ? '▶' : '❚❚';
+    el('speed').textContent = SPEEDS[speedIndex] + '×';
+
+    bar.className = focus === 'bar' ? 'focused' : '';
+    for (var i = 0; i < buttonIds.length; i++) {
+      var id = buttonIds[i];
+      el(id).className = 'button' + (focus === id ? ' focused' : '') + (live && id !== 'play' && id !== 'quality' ? ' off' : '');
+    }
+  }
+
+  function showControls() {
+    isShown = true;
+    controls.className = 'shown';
+    render();
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(hideControls, HIDE_AFTER_MS);
+  }
+
+  function hideControls() {
+    if (scrubTo !== null) applyScrub();
+    isShown = false;
+    controls.className = '';
+    clearTimeout(hideTimer);
+  }
+
+  function togglePlay() {
+    if (video.paused) {
+      var promise = video.play();
+      if (promise && promise.catch) promise.catch(function () { });
+    } else {
+      video.pause();
+    }
+  }
+
+  function seekBy(seconds) {
+    if (isLive() || !isFinite(video.duration)) return;
+    video.currentTime = Math.max(0, Math.min(video.duration - 1, video.currentTime + seconds));
+  }
+
+  function scrub(direction) {
+    if (isLive() || !isFinite(video.duration) || !video.duration) return;
+    var from = scrubTo !== null ? scrubTo : video.currentTime;
+    scrubTo = Math.max(0, Math.min(video.duration - 1, from + direction * video.duration / SCRUB_PARTS));
+    clearTimeout(scrubTimer);
+    scrubTimer = setTimeout(applyScrub, SCRUB_COMMIT_MS);
+  }
+
+  function applyScrub() {
+    clearTimeout(scrubTimer);
+    if (scrubTo !== null) video.currentTime = scrubTo;
+    scrubTo = null;
+  }
+
+  function nextSpeed() {
+    if (isLive()) return;
+    speedIndex = (speedIndex + 1) % SPEEDS.length;
+    video.playbackRate = SPEEDS[speedIndex];
+  }
+
+  function press() {
+    if (focus === 'bar') applyScrub();
+    else if (focus === 'play') togglePlay();
+    else if (focus === 'rewind') seekBy(-REWIND_SEC);
+    else if (focus === 'forward') seekBy(FORWARD_SEC);
+    else if (focus === 'speed') nextSpeed();
+    else if (focus === 'quality') nextQuality();
+  }
+
+  // The same video in the next size the page offered
+  function nextQuality() {
+    var others = info.others;
+    var index = 0;
+    for (var i = 0; i < others.length; i++) {
+      if (others[i].id === info.id) index = i;
+    }
+    savePosition();
+    window.location.replace('player.html?id=' + others[(index + 1) % others.length].id);
+  }
+
+  // IPTV: the next or the previous channel of the list
+  function switchChannel(step) {
+    var next = (info.channel + step + info.channels) % info.channels;
+    window.location.replace('player.html?list=' + info.list + '&ch=' + next);
+  }
+
+  function moveFocus(direction) {
+    var index = buttonIds.indexOf(focus) + direction;
+    if (index >= 0 && index < buttonIds.length) focus = buttonIds[index];
+  }
+
+  function leave() {
+    savePosition();
+    video.pause();
+    if (window.history.length > 1) window.history.back();
+    else window.location.href = '/portal/index.html';
+  }
+
+  function onKey(event) {
+    var code = event.keyCode;
+    var handled = true;
+
+    if (code === KEY.BACK || code === KEY.ESC) {
+      if (isShown && started) hideControls();
+      else leave();
+    } else if (code === KEY.STOP) {
+      leave();
+    } else if (code === KEY.PLAY) {
+      video.play(); showControls();
+    } else if (code === KEY.PAUSE) {
+      video.pause(); showControls();
+    } else if (code === KEY.PLAY_PAUSE) {
+      togglePlay(); showControls();
+    } else if (code === KEY.FORWARD) {
+      seekBy(FORWARD_SEC); showControls();
+    } else if (code === KEY.REWIND) {
+      seekBy(-REWIND_SEC); showControls();
+    } else if (info && info.channels && (code === KEY.CHANNEL_UP || code === KEY.CHANNEL_DOWN ||
+               (!isShown && (code === KEY.UP || code === KEY.DOWN)))) {
+      // Watching TV: up and down change the channel
+      switchChannel(code === KEY.CHANNEL_UP || code === KEY.UP ? 1 : -1);
+    } else if (code === KEY.LEFT || code === KEY.RIGHT || code === KEY.UP || code === KEY.DOWN || code === KEY.OK) {
+      if (!isShown) {
+        // The first key only brings the controls back
+        showControls();
+      } else {
+        var direction = code === KEY.LEFT ? -1 : 1;
+        if (code === KEY.UP) { if (!isLive()) focus = 'bar'; }
+        else if (code === KEY.DOWN) { if (focus === 'bar') { applyScrub(); focus = 'play'; } }
+        else if (code === KEY.OK) { if (!event.repeat) press(); }
+        else if (focus === 'bar') scrub(direction);
+        else moveFocus(direction);
+        showControls();
+      }
+    } else {
+      handled = false;
+    }
+    if (handled) event.preventDefault();
+  }
+
+  // ---- Video events ----
+
+  video.addEventListener('loadedmetadata', function () {
+    resume();
+    render();
+  });
+  video.addEventListener('playing', function () {
+    if (!started) {
+      started = true;
+      clearTimeout(startTimer);
+    }
+    el('spinner').style.display = 'none';
+    render();
+  });
+  video.addEventListener('waiting', function () { el('spinner').style.display = 'block'; });
+  video.addEventListener('canplay', function () { el('spinner').style.display = 'none'; });
+  video.addEventListener('pause', function () { render(); showControls(); });
+  video.addEventListener('timeupdate', function () { if (isShown) render(); });
+  video.addEventListener('ended', function () { savePosition(); showControls(); });
+  video.addEventListener('error', nextSource);
+
+  document.addEventListener('keydown', onKey, true);
+  setInterval(savePosition, SAVE_EVERY_MS);
+  window.addEventListener('pagehide', savePosition);
+
+  loadInfo();
+})();
+</script>
+</body>
+</html>

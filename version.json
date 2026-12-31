@@ -1,0 +1,52 @@
+{
+ "version": "0.1.0",
+ "build": 2612311657,
+ "loader": 1,
+ "files": [
+  {
+   "path": "portal/assets/favicon.ico",
+   "size": 15406,
+   "sha256": "b0cd596ee572903c3b88b3cc7adc169f9ba41ec89c47d2814537d8166b4934fa"
+  },
+  {
+   "path": "portal/assets/logo.svg",
+   "size": 1946,
+   "sha256": "ddf408e28b463856335e65415ef1590af94fa3ff3e678e1fadf08ddd09c4a34d"
+  },
+  {
+   "path": "portal/assets/vikno.png",
+   "size": 3417,
+   "sha256": "e978f8b63fedbd2f04a893d0d1fdb6901807a4a18d5583da61fa87534d690d1b"
+  },
+  {
+   "path": "portal/index.html",
+   "size": 56490,
+   "sha256": "8281cf826b2d72a5491f29a91b639c3b6ad21b8a738d784812ef4e16aaeeead9"
+  },
+  {
+   "path": "portal/iptv.html",
+   "size": 31361,
+   "sha256": "347f1f782eec257733921356c941c7999d967fc54f308cee27827fe125ea2846"
+  },
+  {
+   "path": "portal/phone.html",
+   "size": 13602,
+   "sha256": "cb733bc3e666a301cbb5313a0ededb4bb4a1abd74c451556026bec065d04623a"
+  },
+  {
+   "path": "portal/player.html",
+   "size": 16584,
+   "sha256": "fd02d58e3f83a15966dc77b2c76953ff9ed7036694ecf8ebc846274c2994f274"
+  },
+  {
+   "path": "portal/tizenportal.js",
+   "size": 598666,
+   "sha256": "e05a8d1443a8f390f0633fcc03b49fdb5f67c7bc2b90f20e96b59c752a47c2f6"
+  },
+  {
+   "path": "service.js",
+   "size": 2230471,
+   "sha256": "5d18cca20cb1acab79ebac2365de82e4ac23dc28283915e977b187a6c43041dc"
+  }
+ ]
+}

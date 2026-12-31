@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Vikno — пульт</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; padding: 10px; background: #10141e; color: #fff;
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-user-select: none; user-select: none; overflow: hidden; }
+  #status { font-size: 13px; color: rgba(255, 255, 255, 0.6); margin-bottom: 8px; }
+  #status:before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 4px; background: #c0392b; }
+  #status.on:before { background: #2ecc71; }
+  #textRow { display: flex; }
+  #text { flex: 1; min-width: 0; height: 48px; padding: 0 14px; font-size: 18px; color: #fff; background: #1b2130;
+    border: 2px solid #2c3550; border-radius: 12px; outline: none; -webkit-user-select: text; user-select: text; }
+  #text:focus { border-color: #4560e6; }
+  #voice { width: 48px; height: 48px; margin-left: 8px; padding: 0; border: 0; border-radius: 24px; background: #4560e6; color: #fff; }
+  #voice.listening { background: #c0392b; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: 0.55; } }
+  #hint { min-height: 18px; margin: 5px 2px; font-size: 13px; color: rgba(255, 255, 255, 0.6); }
+  #pad { flex: 1; min-height: 160px; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center;
+    font-size: 14px; color: rgba(255, 255, 255, 0.3); background: #161b28; border: 2px solid #2c3550; border-radius: 12px; touch-action: none; }
+  #pad.touched { border-color: #4560e6; }
+  #keys { display: flex; margin-top: 10px; }
+  .side { display: flex; flex-direction: column; width: 27%; }
+  #dpad { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); grid-gap: 6px; margin: 0 8px; }
+  #bottom { display: flex; margin-top: 8px; }
+  button.k { flex: 1; min-height: 50px; margin: 0 0 6px; padding: 0 4px; font-size: 15px; color: #fff; background: #1f2638;
+    border: 0; border-radius: 12px; touch-action: manipulation; font-family: inherit; }
+  #dpad button.k { margin: 0; font-size: 20px; }
+  #bottom button.k { margin: 0 3px; font-size: 14px; }
+  button.k.down { background: #4560e6; }
+  #k-ok { background: #4560e6; font-weight: 600; }
+  #k-ok.down { background: #2f46b8; }
+</style>
+</head>
+<body>
+  <div id="status">Підключення…</div>
+  <div id="textRow">
+    <input type="text" id="text" placeholder="Текст для телевізора" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
+    <button id="voice" type="button" aria-label="Голос">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12h-2z"/></svg>
+    </button>
+  </div>
+  <div id="hint"></div>
+  <div id="pad">Тачпад: ведіть пальцем — курсор, торкніться — клік, двома пальцями — прокрутка</div>
+  <div id="keys">
+    <div class="side">
+      <button class="k" id="k-back">Назад</button>
+      <button class="k" id="k-home">Додому</button>
+      <button class="k" id="k-bar">Панель</button>
+    </div>
+    <div id="dpad">
+      <span></span><button class="k" id="k-up">▲</button><span></span>
+      <button class="k" id="k-left">◀</button><button class="k" id="k-ok">OK</button><button class="k" id="k-right">▶</button>
+      <span></span><button class="k" id="k-down">▼</button><span></span>
+    </div>
+    <div class="side">
+      <button class="k" id="k-cursor">Курсор</button>
+      <button class="k" id="k-zoomin">＋</button>
+      <button class="k" id="k-zoomout">－</button>
+    </div>
+  </div>
+  <div id="bottom">
+    <button class="k" id="k-rew">⏪</button>
+    <button class="k" id="k-playpause">⏯</button>
+    <button class="k" id="k-ff">⏩</button>
+    <button class="k" id="k-chup">Стор. ▲</button>
+    <button class="k" id="k-chdown">Стор. ▼</button>
+  </div>
+<script>
+(function () {
+  'use strict';
+
+  var RECONNECT_MS = 1500;
+  var MOVE_SEND_MS = 30;          // touchpad moves are summed and sent this often
+  var TAP_MAX_MS = 250;
+  var TAP_MAX_MOVE = 10;
+  var KEY_REPEAT_DELAY_MS = 350;  // holding an arrow repeats it
+  var KEY_REPEAT_MS = 120;
+  var TYPE_SEND_MS = 200;         // typing is mirrored to the TV after this pause
+  var AUTO_SUBMIT_MS = 2000;      // and sent for good after this one (dictated text needs no button)
+  var GHOST_CLICK_MS = 600;       // a mouse event this soon after a touch is the same tap
+  var REPEATING = { up: 1, down: 1, left: 1, right: 1 };
+
+  var token = (/[?&]k=([^&#]+)/.exec(window.location.search) || [])[1];
+  var el = function (id) { return document.getElementById(id); };
+  var socket = null;
+  var isOpen = false;
+
+  // ---- Connection
+
+  function setStatus(text, on) {
+    el('status').textContent = text;
+    el('status').className = on ? 'on' : '';
+  }
+
+  function send(message) {
+    if (!isOpen) return;
+    try {
+      socket.send(JSON.stringify(message));
+    } catch (err) {
+      // Dropped: the socket is closing
+    }
+  }
+
+  function connect() {
+    setStatus('Підключення…', false);
+    try {
+      socket = new WebSocket('ws://' + window.location.host + '/ws?k=' + encodeURIComponent(token));
+    } catch (err) {
+      setTimeout(connect, RECONNECT_MS);
+      return;
+    }
+    socket.onopen = function () {
+      isOpen = true;
+      setStatus('Підключено', true);
+    };
+    socket.onmessage = function (event) {
+      var message;
+      try {
+        message = JSON.parse(event.data);
+      } catch (err) {
+        return;
+      }
+      if (message.t === 'text' && message.enter) showTextAnswer(message.where);
+    };
+    socket.onclose = function () {
+      isOpen = false;
+      setStatus('Немає зв\'язку з телевізором', false);
+      setTimeout(connect, RECONNECT_MS);
+    };
+  }
+
+  // ---- Text: mirrored while typing, sent by itself after a pause
+
+  var typeTimer = null;
+  var submitTimer = null;
+
+  function setHint(text) {
+    el('hint').textContent = text;
+  }
+
+  function showTextAnswer(where) {
+    if (where === 'search') setHint('Відкрито на телевізорі');
+    else if (where === 'field') setHint('Надіслано в поле на телевізорі');
+  }
+
+  function submitText() {
+    clearTimeout(typeTimer);
+    clearTimeout(submitTimer);
+    var value = el('text').value;
+    if (!value.replace(/\s+/g, '')) return;
+    send({ t: 'text', text: value, enter: true });
+    el('text').value = '';
+  }
+
+  function onTyping() {
+    clearTimeout(typeTimer);
+    clearTimeout(submitTimer);
+    typeTimer = setTimeout(function () {
+      send({ t: 'text', text: el('text').value, enter: false });
+    }, TYPE_SEND_MS);
+    submitTimer = setTimeout(submitText, AUTO_SUBMIT_MS);
+  }
+
+  // ---- Voice: the page's own recognition where the browser allows it, else the keyboard's microphone
+
+  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var recognition = null;
+
+  function stopListening() {
+    el('voice').className = '';
+    recognition = null;
+  }
+
+  function listen() {
+    if (recognition) {
+      recognition.stop();
+      return;
+    }
+    recognition = new Recognition();
+    recognition.lang = 'uk-UA';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = function (event) {
+      var said = event.results[0][0].transcript;
+      setHint(said);
+      send({ t: 'text', text: said, enter: true });
+    };
+    recognition.onerror = function () {
+      setHint('Не вдалося розпізнати голос');
+    };
+    recognition.onend = stopListening;
+    el('voice').className = 'listening';
+    setHint('Слухаю…');
+    recognition.start();
+  }
+
+  function onVoice() {
+    if (Recognition && window.isSecureContext) {
+      try {
+        listen();
+        return;
+      } catch (err) {
+        stopListening();
+      }
+    }
+    el('text').focus();
+    setHint('Натисніть мікрофон на клавіатурі телефона і говоріть — текст надішлеться сам');
+  }
+
+  // ---- Remote buttons
+
+  var lastTouchTime = 0;
+  var repeatTimer = null;
+
+  function stopRepeat() {
+    clearTimeout(repeatTimer);
+    clearInterval(repeatTimer);
+    repeatTimer = null;
+  }
+
+  function pressKey(button, name) {
+    button.className = 'k down';
+    send({ t: 'key', name: name });
+    if (!REPEATING[name]) return;
+    stopRepeat();
+    repeatTimer = setTimeout(function () {
+      repeatTimer = setInterval(function () {
+        send({ t: 'key', name: name });
+      }, KEY_REPEAT_MS);
+    }, KEY_REPEAT_DELAY_MS);
+  }
+
+  function releaseKey(button) {
+    button.className = 'k';
+    stopRepeat();
+  }
+
+  function bindKey(button) {
+    var name = button.id.slice(2);
+    button.addEventListener('touchstart', function (event) {
+      event.preventDefault();
+      lastTouchTime = Date.now();
+      pressKey(button, name);
+    });
+    button.addEventListener('touchend', function (event) {
+      event.preventDefault();
+      lastTouchTime = Date.now();
+      releaseKey(button);
+    });
+    button.addEventListener('touchcancel', function () { releaseKey(button); });
+    button.addEventListener('mousedown', function () {
+      if (Date.now() - lastTouchTime > GHOST_CLICK_MS) pressKey(button, name);
+    });
+    button.addEventListener('mouseup', function () { releaseKey(button); });
+    button.addEventListener('mouseleave', function () { releaseKey(button); });
+  }
+
+  // ---- Touchpad
+
+  var pad = el('pad');
+  var fingers = 0;
+  var lastX = 0;
+  var lastY = 0;
+  var sumX = 0;        // movement waiting to be sent
+  var sumY = 0;
+  var sumScroll = 0;
+  var travelled = 0;   // since the finger went down
+  var downTime = 0;
+  var wasTwoFingers = false;
+  var sendTimer = null;
+
+  function flush() {
+    sendTimer = null;
+    if (sumX || sumY) send({ t: 'move', dx: sumX, dy: sumY });
+    if (sumScroll) send({ t: 'scroll', dy: sumScroll });
+    sumX = sumY = sumScroll = 0;
+  }
+
+  function queue() {
+    if (!sendTimer) sendTimer = setTimeout(flush, MOVE_SEND_MS);
+  }
+
+  // Middle of the fingers on the pad
+  function centre(touches) {
+    var x = 0;
+    var y = 0;
+    for (var i = 0; i < touches.length; i++) {
+      x += touches[i].clientX;
+      y += touches[i].clientY;
+    }
+    return { x: x / touches.length, y: y / touches.length };
+  }
+
+  function padDown(x, y, count) {
+    if (fingers === 0) {
+      downTime = Date.now();
+      travelled = 0;
+      wasTwoFingers = false;
+    }
+    fingers = count;
+    if (count > 1) wasTwoFingers = true;
+    lastX = x;
+    lastY = y;
+    pad.className = 'touched';
+  }
+
+  function padMove(x, y) {
+    var dx = x - lastX;
+    var dy = y - lastY;
+    lastX = x;
+    lastY = y;
+    travelled += Math.abs(dx) + Math.abs(dy);
+    if (fingers > 1) {
+      sumScroll -= dy;   // fingers up: the page goes down
+    } else {
+      sumX += dx;
+      sumY += dy;
+    }
+    queue();
+  }
+
+  function padUp(x, y, count) {
+    if (count > 0) {
+      // One finger of two lifted: go on from where the other is, without a jump
+      fingers = count;
+      lastX = x;
+      lastY = y;
+      return;
+    }
+    fingers = 0;
+    pad.className = '';
+    if (!wasTwoFingers && travelled < TAP_MAX_MOVE && Date.now() - downTime < TAP_MAX_MS) send({ t: 'tap' });
+  }
+
+  function bindPad() {
+    pad.addEventListener('touchstart', function (event) {
+      event.preventDefault();
+      lastTouchTime = Date.now();
+      var c = centre(event.touches);
+      padDown(c.x, c.y, event.touches.length);
+    });
+    pad.addEventListener('touchmove', function (event) {
+      event.preventDefault();
+      var c = centre(event.touches);
+      padMove(c.x, c.y);
+    });
+    var end = function (event) {
+      event.preventDefault();
+      lastTouchTime = Date.now();
+      var c = event.touches.length ? centre(event.touches) : { x: lastX, y: lastY };
+      padUp(c.x, c.y, event.touches.length);
+    };
+    pad.addEventListener('touchend', end);
+    pad.addEventListener('touchcancel', end);
+
+    // The mouse acts as one finger, for trying the page on a computer
+    var mouseIsDown = false;
+    pad.addEventListener('mousedown', function (event) {
+      if (Date.now() - lastTouchTime < GHOST_CLICK_MS) return;
+      mouseIsDown = true;
+      padDown(event.clientX, event.clientY, 1);
+    });
+    window.addEventListener('mousemove', function (event) {
+      if (mouseIsDown) padMove(event.clientX, event.clientY);
+    });
+    window.addEventListener('mouseup', function (event) {
+      if (!mouseIsDown) return;
+      mouseIsDown = false;
+      padUp(event.clientX, event.clientY, 0);
+    });
+  }
+
+  // ---- Start
+
+  var buttons = document.querySelectorAll('button.k');
+  for (var i = 0; i < buttons.length; i++) bindKey(buttons[i]);
+  bindPad();
+  el('voice').addEventListener('click', onVoice);
+  el('text').addEventListener('input', onTyping);
+  el('text').addEventListener('keydown', function (event) {
+    if (event.keyCode === 13) {
+      event.preventDefault();
+      submitText();
+    }
+  });
+
+  if (token) connect();
+  else setStatus('Відкрийте цю сторінку через QR-код на телевізорі', false);
+})();
+</script>
+</body>
+</html>
