@@ -301,12 +301,19 @@ function handleKeyDown(event) {
     }
 
     var isOnPortal = window.TizenPortal && window.TizenPortal.isPortalPage;
-    // On the home screen with nothing open over it, Back asks whether to leave the app
-    if (isOnPortal && !event.repeat && !isAddressBarVisible() && !isSiteEditorOpen() && !isPreferencesOpen() &&
-        !isModalOpen() && !isFullHistoryOpen() && !isIMEActive()) {
+    // On the home screen with nothing open over it, Back opens the toolbar, as on a site.
+    // Back again, with the toolbar open, asks whether to leave the app.
+    var typing = document.activeElement && document.activeElement.id === 'tp-addressbar-url';
+    if (isOnPortal && !event.repeat && !isSiteEditorOpen() && !isPreferencesOpen() &&
+        !isModalOpen() && !isFullHistoryOpen() && !isIMEActive() && !typing) {
       event.preventDefault();
       event.stopPropagation();
-      confirmExit();
+      if (!isAddressBarVisible()) {
+        showToolbar();
+      } else {
+        hideAddressBar();
+        confirmExit();
+      }
       return;
     }
     if (!isOnPortal) {

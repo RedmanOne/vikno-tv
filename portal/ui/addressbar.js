@@ -1,7 +1,6 @@
 import { requestBookmark, sendToService } from './history.js';
 import { openVideoPanel } from './videos.js';
 import { resolveUrlOrSearch, SEARCH_ENGINES, getSearchEngine, getAppSetting } from '../core/utils.js';
-import { showPhoneCode } from './phone.js';
 
 /**
  * TizenPortal Address Bar
@@ -74,24 +73,32 @@ function createAddressBar() {
   
   bar.innerHTML = '' +
     '<div class="tp-addressbar-content">' +
+      // Keeping this page comes first: as a bookmark (the row at the bottom of the home
+      // screen) or as a tile on the home screen
+      '<button type="button" class="tp-addressbar-btn tp-addressbar-site" id="tp-addressbar-bookmark" tabindex="0">' +
+        '<span class="tp-btn-icon tp-btn-text">★ У закладки</span>' +
+      '</button>' +
+      '<button type="button" class="tp-addressbar-btn tp-addressbar-site" id="tp-addressbar-tile" tabindex="0">' +
+        '<span class="tp-btn-icon tp-btn-text">＋ На головний екран</span>' +
+      '</button>' +
       // Portal button - return to grid
-      '<button type="button" class="tp-addressbar-btn" id="tp-addressbar-portal" tabindex="0" title="Назад до головного екрана">' +
+      '<button type="button" class="tp-addressbar-btn tp-addressbar-site" id="tp-addressbar-portal" tabindex="0" title="Назад до головного екрана">' +
         portalIcon +
       '</button>' +
       // Home button - go to site's home URL
-      '<button type="button" class="tp-addressbar-btn" id="tp-addressbar-home" tabindex="0" title="Головна сайту">' +
+      '<button type="button" class="tp-addressbar-btn tp-addressbar-site" id="tp-addressbar-home" tabindex="0" title="Головна сайту">' +
         homeIcon +
       '</button>' +
       // Back button
-      '<button type="button" class="tp-addressbar-btn" id="tp-addressbar-back" tabindex="0" title="Назад">' +
+      '<button type="button" class="tp-addressbar-btn tp-addressbar-site" id="tp-addressbar-back" tabindex="0" title="Назад">' +
         '<span class="tp-btn-icon">←</span>' +
       '</button>' +
       // Forward button
-      '<button type="button" class="tp-addressbar-btn" id="tp-addressbar-forward" tabindex="0" title="Вперед">' +
+      '<button type="button" class="tp-addressbar-btn tp-addressbar-site" id="tp-addressbar-forward" tabindex="0" title="Вперед">' +
         '<span class="tp-btn-icon">→</span>' +
       '</button>' +
       // Reload button
-      '<button type="button" class="tp-addressbar-btn" id="tp-addressbar-reload" tabindex="0" title="Оновити">' +
+      '<button type="button" class="tp-addressbar-btn tp-addressbar-site" id="tp-addressbar-reload" tabindex="0" title="Оновити">' +
         '<span class="tp-btn-icon">↻</span>' +
       '</button>' +
       // URL container (focusable, press Enter to edit)
@@ -103,19 +110,15 @@ function createAddressBar() {
       '<button type="button" class="tp-addressbar-btn tp-addressbar-go" id="tp-addressbar-go" tabindex="0" title="Перейти">' +
         '<span class="tp-btn-icon">→</span>' +
       '</button>' +
-      // Type from a phone: shows a QR code
-      '<button type="button" class="tp-addressbar-btn" id="tp-addressbar-phone" tabindex="0" title="Ввід із телефона">' +
-        '<span class="tp-btn-icon tp-btn-text">Телефон</span>' +
-      '</button>' +
       // Search engine - press to switch to the next one
       '<button type="button" class="tp-addressbar-btn" id="tp-addressbar-engine" tabindex="0" title="Пошукова система">' +
         '<span class="tp-btn-icon tp-btn-text" id="tp-addressbar-engine-name"></span>' +
       '</button>' +
       // Zoom
-      '<button type="button" class="tp-addressbar-btn" id="tp-addressbar-zoom-out" tabindex="0" title="Зменшити">' +
+      '<button type="button" class="tp-addressbar-btn tp-addressbar-site" id="tp-addressbar-zoom-out" tabindex="0" title="Зменшити">' +
         '<span class="tp-btn-icon">−</span>' +
       '</button>' +
-      '<button type="button" class="tp-addressbar-btn" id="tp-addressbar-zoom-in" tabindex="0" title="Збільшити">' +
+      '<button type="button" class="tp-addressbar-btn tp-addressbar-site" id="tp-addressbar-zoom-in" tabindex="0" title="Збільшити">' +
         '<span class="tp-btn-icon">+</span>' +
       '</button>' +
       // How sites see the TV: as a TV, a computer or a phone
@@ -123,16 +126,12 @@ function createAddressBar() {
         '<span class="tp-btn-icon tp-btn-text" id="tp-addressbar-view-name"></span>' +
       '</button>' +
       // Videos button - the list of videos found on this page
-      '<button type="button" class="tp-addressbar-btn" id="tp-addressbar-videos" tabindex="0" title="Знайдені відео">' +
+      '<button type="button" class="tp-addressbar-btn tp-addressbar-site" id="tp-addressbar-videos" tabindex="0" title="Знайдені відео">' +
         '<svg viewBox="0 0 24 24" fill="currentColor" class="tp-btn-svg"><path d="M4 6h12a2 2 0 0 1 2 2v2.5l4-3v9l-4-3V16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></svg>' +
       '</button>' +
       // Ad blocking button - one switch for all sites
       '<button type="button" class="tp-addressbar-btn" id="tp-addressbar-adblock" tabindex="0" title="Блокування реклами">' +
         '<svg viewBox="0 0 24 24" fill="currentColor" class="tp-btn-svg"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5l8-3zm-1 13.2l6-6-1.4-1.4-4.6 4.6-2.1-2.1-1.4 1.4 3.5 3.5z"/></svg>' +
-      '</button>' +
-      // Bookmark button - keep this page on the home screen
-      '<button type="button" class="tp-addressbar-btn tp-addressbar-bookmark" id="tp-addressbar-bookmark" tabindex="0" title="Додати в закладки">' +
-        '<svg viewBox="0 0 24 24" fill="currentColor" class="tp-btn-svg"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>' +
       '</button>' +
       '</div>' +
       // Search suggestions appear here while typing
@@ -209,21 +208,22 @@ function attachEventHandlers(bar) {
     });
   }
   
+  // Buttons that act on a site have nothing to do on the home screen
+  if (document.getElementById('tp-shell')) {
+    [].forEach.call(bar.querySelectorAll('.tp-addressbar-site'), function(button) {
+      button.style.display = 'none';
+    });
+  }
+
   var videosBtn = bar.querySelector('#tp-addressbar-videos');
   if (videosBtn) {
-    if (document.getElementById('tp-shell')) {
-      videosBtn.style.display = 'none';
-    }
     videosBtn.addEventListener('click', handleVideos);
     videosBtn.addEventListener('keydown', function(e) {
       if (e.keyCode === 13) handleVideos();
     });
   }
 
-  bindButton(bar, 'phone', function() {
-    hideAddressBar();
-    showPhoneCode();
-  });
+  bindButton(bar, 'tile', handleTile);
   bindButton(bar, 'engine', handleEngine);
   bindButton(bar, 'zoom-out', function() { handleZoom(-1); });
   bindButton(bar, 'zoom-in', function() { handleZoom(1); });
@@ -240,12 +240,8 @@ function attachEventHandlers(bar) {
     });
   }
 
-  // Bookmark button - only on a site; the home screen has nothing to bookmark
   var bookmarkBtn = bar.querySelector('#tp-addressbar-bookmark');
   if (bookmarkBtn) {
-    if (document.getElementById('tp-shell')) {
-      bookmarkBtn.style.display = 'none';
-    }
     bookmarkBtn.addEventListener('click', handleBookmark);
     bookmarkBtn.addEventListener('keydown', function(e) {
       if (e.keyCode === 13) handleBookmark();
@@ -354,6 +350,8 @@ function handleEngine() {
   var next = SEARCH_ENGINES[(index + 1) % SEARCH_ENGINES.length];
   setAppSetting('engine', next.id);
   updateChoiceLabels();
+  // The home screen's first tile is the search engine
+  try { document.dispatchEvent(new Event('vikno-engine')); } catch (err) { /* the tile keeps its name */ }
   toast('Пошук: ' + next.name);
 }
 
@@ -471,7 +469,8 @@ export function moveToolbarFocus(keyCode) {
 export function showToolbar() {
   showAddressBar();
   var back = document.getElementById('tp-addressbar-back');
-  if (back) {
+  // The home screen has no page to go back from: there the address field stays chosen
+  if (back && !document.getElementById('tp-shell')) {
     try {
       back.focus();
     } catch (err) {
@@ -838,11 +837,24 @@ function handleAdblock() {
 /**
  * Handle Bookmark button - the page that is open becomes a tile on the home screen
  */
+function pageAddress() {
+  return window.location.href.replace(/[#&?]tp=[^&#]*/, '');
+}
+
+/**
+ * The star: the service adds the page to the bookmarks row, or takes it out when it is
+ * there already, and says which in a toast.
+ */
 function handleBookmark() {
-  console.log('TizenPortal: Address bar - Bookmark');
-  requestBookmark(window.location.href, document.title);
+  requestBookmark(pageAddress(), document.title);
   hideAddressBar();
-  if (window.TizenPortal && window.TizenPortal.showToast) {
-    window.TizenPortal.showToast('Додано в закладки');
-  }
+}
+
+/**
+ * Keep this page as a tile on the home screen
+ */
+function handleTile() {
+  sendToService('tile', { url: pageAddress(), title: document.title });
+  hideAddressBar();
+  toast('Додано на головний екран');
 }

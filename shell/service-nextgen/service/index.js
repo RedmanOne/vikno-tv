@@ -49,6 +49,13 @@ module.exports.onStart = function () {
                 return res.json(store.getHistory());
             }
             if (parts[0] === '/api/bookmarks/new') return res.json(store.takePending());
+            if (parts[0] === '/api/bookmarks') return res.json(store.getBookmarks());
+            if (parts[0] === '/api/bookmarks/remove') {
+                try {
+                    store.removeBookmark(decodeURIComponent((parts[1] || '').replace(/^url=/, '')));
+                } catch (e) { }
+                return res.json(store.getBookmarks());
+            }
             if (parts[0] === '/api/adblock') return res.json(adblock.getState());
             const query = urlLib.parse(req.url, true).query;
             if (parts[0] === '/api/video') {

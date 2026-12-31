@@ -449,6 +449,23 @@ function shouldLockViewportAuto() {
   return maxWidth < 2560;
 }
 
+/**
+ * Sites are laid out as on a 1280-wide screen and the TV enlarges them 1.5 times: at the
+ * screen's full 1920 an ordinary site (Google, for one) is too small to read from a sofa.
+ */
+var SITE_WIDTH = 1280;
+
+function lockSiteViewport() {
+  if (document.getElementById('tp-shell')) {
+    // The home screen is drawn for the whole screen
+    lockViewport({ width: 1920, initialScale: 1, userScalable: false });
+    return;
+  }
+  lockViewport({ width: SITE_WIDTH, initialScale: 0, userScalable: false });
+  // The browser's own panels are drawn for 1920: they are shrunk back to their size
+  document.documentElement.classList.add('tp-site-width');
+}
+
 function applyViewportMode(mode) {
   try {
     if (mode === 'unlocked') {
@@ -459,8 +476,8 @@ function applyViewportMode(mode) {
 
     if (mode === 'auto') {
       if (shouldLockViewportAuto()) {
-        lockViewport({ width: 1920, initialScale: 1, userScalable: false });
-        log('Viewport: Auto -> Locked (1920)');
+        lockSiteViewport();
+        log('Viewport: Auto -> Locked (' + SITE_WIDTH + ')');
       } else {
         unlockViewport();
         log('Viewport: Auto -> Unlocked');
@@ -468,8 +485,8 @@ function applyViewportMode(mode) {
       return;
     }
 
-    lockViewport({ width: 1920, initialScale: 1, userScalable: false });
-    log('Viewport: Locked (1920)');
+    lockSiteViewport();
+    log('Viewport: Locked (' + SITE_WIDTH + ')');
   } catch (err) {
     warn('Viewport: Failed to apply mode:', err.message);
   }
@@ -1882,6 +1899,7 @@ function injectOverlayStyles() {
   style.id = 'tp-overlay-styles';
   style.textContent = [
     '/* TizenPortal Overlay Styles */',
+    'html.tp-site-width #tp-addressbar, html.tp-site-width #tp-toast, html.tp-site-width .tp-site-hints, html.tp-site-width #vikno-videos-tab, html.tp-site-width #vikno-videos-panel, html.tp-site-width #tp-diagnostics { zoom: ' + (SITE_WIDTH / 1920) + '; }',
     '',
     '/* Cursor: blue disc with a white ring, sized and moved by input/pointer.js */',
     '.tp-pointer {',
@@ -1914,7 +1932,7 @@ function injectOverlayStyles() {
     '}',
     '.tp-addressbar.visible { display: block; }',
     '.tp-btn-text { font-size: 18px; white-space: nowrap; }',
-    '#tp-addressbar-engine, #tp-addressbar-view, #tp-addressbar-phone { width: auto; min-width: 56px; padding: 0 16px; }',
+    '#tp-addressbar-engine, #tp-addressbar-view, #tp-addressbar-bookmark, #tp-addressbar-tile { width: auto; min-width: 56px; padding: 0 16px; }',
     '.tp-addressbar-suggest { padding: 0 20px; }',
     '.tp-addressbar-suggestion { margin: 8px 0 0; padding: 12px 20px; font-size: 22px; color: #fff; background: #1c1c1c; border: 2px solid #444; border-radius: 10px; cursor: pointer; }',
     '.tp-addressbar-suggestion:focus { outline: none; border-color: #00a8ff; background: #333; }',

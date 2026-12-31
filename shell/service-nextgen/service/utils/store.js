@@ -24,6 +24,7 @@ function load() {
     }
     if (!Array.isArray(data.history)) data.history = [];
     if (!Array.isArray(data.pending)) data.pending = [];
+    if (!Array.isArray(data.bookmarks)) data.bookmarks = [];
     if (!data.adblock || typeof data.adblock !== 'object') data.adblock = {};
     if (typeof data.adblock.on !== 'boolean') data.adblock.on = true;
     if (typeof data.adblock.total !== 'number') data.adblock.total = 0;
@@ -118,6 +119,29 @@ function addPending(rawUrl, title) {
     save();
 }
 
+// Bookmarks: the row at the bottom of the home screen.
+function getBookmarks() {
+    return load().bookmarks;
+}
+
+// Adds the page, or takes it out when it is there already. Says which: true for added.
+function toggleBookmark(rawUrl, title) {
+    const url = cleanUrl(rawUrl);
+    if (!url) return null;
+    const d = load();
+    const had = d.bookmarks.some(item => item.url === url);
+    if (had) d.bookmarks = d.bookmarks.filter(item => item.url !== url);
+    else d.bookmarks.unshift({ url: url, title: String(title || '').slice(0, 200) });
+    save();
+    return !had;
+}
+
+function removeBookmark(url) {
+    const d = load();
+    d.bookmarks = d.bookmarks.filter(item => item.url !== url);
+    save();
+}
+
 function takePending() {
     const d = load();
     const pending = d.pending;
@@ -182,5 +206,5 @@ function removeIptv(id) {
 }
 
 module.exports = {
-    getPhoneKey,
+    getPhoneKey, getBookmarks, toggleBookmark, removeBookmark,
     setPhoneKey, getSettings, setSetting, getIptv, addIptv, removeIptv, getAdblock, setAdblockOn, countBlocked, cleanUrl, addVisit, setTitle, getHistory, removeVisit, clearHistory, addPending, takePending };

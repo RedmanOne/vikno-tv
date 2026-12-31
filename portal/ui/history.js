@@ -5,6 +5,7 @@
  * because a site and the home screen cannot share browser storage.
  */
 
+import { drawCode } from './qr.js';
 import { getCards, addCard } from './cards.js';
 import { showFullHistory } from './fullhistory.js';
 
@@ -62,6 +63,7 @@ function sameAddress(a, b) {
  * @param {string} title
  */
 export function requestBookmark(url, title) {
+  // The service adds it to the bookmarks row, or takes it out when it is there already
   sendToService('bookmark', { url: url, title: title || '' });
 }
 
@@ -172,6 +174,73 @@ function createClearItem(section) {
   return el;
 }
 
+/** Side of the phone code on the home screen, in pixels. */
+var HOME_CODE_SIZE = 300;
+
+/**
+ * The code for the phone remote, always on the home screen
+ */
+function renderPhoneCode() {
+  var box = document.getElementById('tp-home-phone');
+  var canvas = document.getElementById('tp-home-code');
+  if (!box || !canvas) return;
+  getJson('phone', function(info) {
+    if (!info || !info.rows) return;
+    drawCode(canvas, info.rows, HOME_CODE_SIZE);
+    box.style.display = 'block';
+  });
+}
+
+function createBookmarkItem(item) {
+  var el = createItem(item);
+  el.className += ' tp-bookmark-item';
+  return el;
+}
+
+/**
+ * The bookmarks row. "Remove" mode turns the row's items into delete buttons.
+ */
+var removingBookmarks = false;
+
+function renderBookmarks(focusFirst) {
+  var section = document.getElementById('tp-bookmarks');
+  var row = document.getElementById('tp-bookmarks-row');
+  if (!section || !row) return;
+
+  getJson('bookmarks', function(items) {
+    row.innerHTML = '';
+    if (!Array.isArray(items) || !items.length) {
+      removingBookmarks = false;
+      section.style.display = 'none';
+      if (focusFirst) {
+        var card = document.querySelector('#tp-grid .tp-card');
+        if (card) card.focus();
+      }
+      return;
+    }
+    items.forEach(function(item) {
+      if (!item || !item.url) return;
+      if (!removingBookmarks) {
+        row.appendChild(createBookmarkItem(item));
+        return;
+      }
+      var el = createActionItem('✕ ' + (item.title || hostOf(item.url)), function() {
+        getJson('bookmarks/remove?url=' + encodeURIComponent(item.url), function() {
+          renderBookmarks(true);
+        });
+      });
+      el.className += ' tp-bookmark-remove';
+      row.appendChild(el);
+    });
+    row.appendChild(createActionItem(removingBookmarks ? 'Готово' : 'Прибрати закладку', function() {
+      removingBookmarks = !removingBookmarks;
+      renderBookmarks(true);
+    }));
+    section.style.display = 'block';
+    if (focusFirst && row.firstChild) row.firstChild.focus();
+  });
+}
+
 function renderHistory() {
   var section = document.getElementById('tp-history');
   var row = document.getElementById('tp-history-row');
@@ -200,7 +269,9 @@ function renderHistory() {
  */
 export function initHistory(onBookmarksAdded) {
   importNewBookmarks(onBookmarksAdded);
+  renderBookmarks(false);
   renderHistory();
+  renderPhoneCode();
   renderAdblockCount();
   setupNoHistorySwitch();
 }

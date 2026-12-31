@@ -9,7 +9,7 @@ import { showAddCardModal, showEditCardModal, setRefreshPortalFn } from './modal
 import { showAddSiteEditor, showEditSiteEditor } from './siteeditor.js';
 import { getBundle } from '../bundles/registry.js';
 import { applyPortalPreferences, showPreferences } from './preferences.js';
-import { openSearch } from './addressbar.js';
+import { getSearchEngine } from '../core/utils.js';
 import { initHistory } from './history.js';
 
 /**
@@ -53,6 +53,21 @@ export function initPortal() {
 
   // Recent pages, and bookmarks made while on a site
   initHistory(refreshPortal);
+  // The search engine has its own tile now: the Google tile the home screen used to start with goes
+  try {
+    if (!localStorage.getItem('vikno-engine-tile')) {
+      localStorage.setItem('vikno-engine-tile', '1');
+      getCards().forEach(function(card) {
+        if (card.url === 'https://www.google.com/') deleteCard(card.id);
+      });
+      renderCardsKeepingFocus();
+    }
+  } catch (err) {
+    // Without storage the tile simply stays
+  }
+  // The tile is named after the engine: the choice can arrive after this page, and can change
+  setTimeout(renderCardsKeepingFocus, 1500);
+  document.addEventListener('vikno-engine', renderCardsKeepingFocus);
 }
 
 function setupHeaderLogoShortcut() {
@@ -70,6 +85,18 @@ function setupHeaderLogoShortcut() {
       showPreferences();
     }
   });
+}
+
+function renderCardsKeepingFocus() {
+  var active = document.activeElement;
+  if (!gridElement) return;
+  // Redrawing must not leave the remote with nothing chosen: a tile keeps its place, and
+  // with nothing chosen at all the first tile is taken
+  var onTile = !!(active && gridElement.contains(active));
+  var nowhere = !active || active === document.body;
+  var index = onTile ? [].indexOf.call(gridElement.children, active) : 0;
+  renderCards();
+  if ((onTile || nowhere) && gridElement.children[index]) gridElement.children[index].focus();
 }
 
 /**
@@ -251,7 +278,7 @@ function createAddCardElement(index) {
 }
 
 /**
- * Create the search tile: opens the address bar ready for typing
+ * Create the search tile: the chosen search engine, first on the home screen
  * @param {number} index - Index for this element
  * @returns {HTMLElement}
  */
@@ -269,17 +296,21 @@ function createSearchCardElement(index) {
 
   var nameEl = document.createElement('div');
   nameEl.className = 'tp-card-name';
-  nameEl.textContent = 'Пошук';
+  var engine = getSearchEngine();
+  nameEl.textContent = engine.name;
   el.appendChild(nameEl);
 
-  el.addEventListener('click', function() {
-    openSearch();
-  });
+  // Opens the search engine's own front page
+  var open = function() {
+    var home = (/^https?:\/\/[^\/]+/.exec(engine.url) || [engine.url])[0] + '/';
+    if (window.TizenPortal && window.TizenPortal.navigateUrl) window.TizenPortal.navigateUrl(home);
+  };
+  el.addEventListener('click', open);
 
   el.addEventListener('keydown', function(event) {
-    if (event.keyCode === 13) { // Enter
+    if (event.keyCode === 13 && !event.repeat) { // Enter
       event.preventDefault();
-      openSearch();
+      open();
     }
   });
 
@@ -327,7 +358,6 @@ function createTvCardElement() {
  * Sites the home screen starts with, until the person adds their own
  */
 var STARTER_SITES = [
-  { name: 'Google', url: 'https://www.google.com/' },
   { name: 'YouTube', url: 'https://www.youtube.com/tv' },
   { name: 'Вікіпедія', url: 'https://uk.wikipedia.org/' }
 ];

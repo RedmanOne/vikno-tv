@@ -53,24 +53,53 @@ const startDebugging = require(path.join(service, 'utils', 'debugger.js'));
 
 const sdb = (...args) => execFileSync(SDB, ['-s', TV + ':26101', ...args], { encoding: 'utf8' });
 execFileSync(SDB, ['connect', TV + ':26101'], { encoding: 'utf8' });
-// A running copy would keep its debug port: stop it first (by package, the TV refuses the app id here)
-try { sdb('shell', '0', 'kill', APP_ID.split('.')[0]); } catch (e) { /* was not running */ }
-const launched = sdb('shell', '0', 'debug', APP_ID);
-const port = Number((/port:\s*(\d+)/.exec(launched) || [])[1]);
-if (!port) throw new Error('The TV did not start the app in debug mode: ' + launched.trim());
-console.log('Vikno runs on the TV, browser debug port ' + port + '; service at ' + pcHost);
 
-const site = { name: 'vikno', fullName: 'vikno', evaluateScriptOnDocumentStart: false };
-startDebugging(port, [], new Map(), TV, site, {}, {}, true);
-
-// Leave the app's own start screen (it waits for the service on the TV) for the home screen served from here
 const home = pcHost + '/portal/index.html';
-const opening = setInterval(() => {
-  const client = global.__vikno.client;
-  if (!client) return;
-  clearInterval(opening);
-  client.Page.navigate({ url: home }, () => console.log('Home screen opened: ' + home));
-}, 500);
+let starting = false;
+
+// Starts the app on the TV in debug mode and takes over its browser
+function launch() {
+  starting = true;
+  // A running copy would keep its debug port: stop it first (by package, the TV refuses the app id here)
+  try { sdb('shell', '0', 'kill', APP_ID.split('.')[0]); } catch (e) { /* was not running */ }
+  const launched = sdb('shell', '0', 'debug', APP_ID);
+  const port = Number((/port:\s*(\d+)/.exec(launched) || [])[1]);
+  if (!port) throw new Error('The TV did not start the app in debug mode: ' + launched.trim());
+  console.log('Vikno runs on the TV, browser debug port ' + port + '; service at ' + pcHost);
+
+  const site = { name: 'vikno', fullName: 'vikno', evaluateScriptOnDocumentStart: false };
+  global.__vikno.client = null;
+  startDebugging(port, [], new Map(), TV, site, {}, {}, true);
+
+  // Leave the app's own start screen (it waits for the service on the TV) for the home screen served from here
+  const opening = setInterval(() => {
+    const client = global.__vikno.client;
+    if (!client) return;
+    clearInterval(opening);
+    starting = false;
+    client.on('disconnect', () => {
+      if (global.__vikno.client === client) global.__vikno.client = null;
+      console.log('The app on the TV closed; waiting for it to be opened again');
+    });
+    client.Page.navigate({ url: home }, () => console.log('Home screen opened: ' + home));
+  }, 500);
+}
+launch();
+
+// Vikno opened from the TV's own menu starts its service on the TV, which cannot work while
+// the TV's "Host PC IP" points here. That service answers on the phone remote's port: seeing
+// it while no browser is attached means the app was just opened by hand, so it is taken over.
+setInterval(() => {
+  if (starting || global.__vikno.client) return;
+  const probe = http.get({ host: TV, port: 8178, path: '/', timeout: 1500 }, (res) => {
+    res.resume();
+    if (starting || global.__vikno.client) return;
+    console.log('Vikno was opened on the TV; taking it over');
+    try { launch(); } catch (e) { starting = false; console.log('(could not take over: ' + e.message + ')'); }
+  });
+  probe.on('timeout', () => probe.destroy());
+  probe.on('error', () => { });
+}, 3000);
 
 http.createServer((req, res) => {
   const client = global.__vikno.client;

@@ -158,7 +158,14 @@ function watchPages(client) {
         } catch (e) {
             return;
         }
-        if (message.action === 'bookmark') store.addPending(message.url, message.title);
+        if (message.action === 'bookmark') {
+            // The star: into the bookmarks row, or out of it when the page is there already
+            const added = store.toggleBookmark(message.url, message.title);
+            const text = added === null ? 'Цю сторінку не можна додати' : (added ? 'Додано в закладки' : 'Прибрано із закладок');
+            client.Runtime.evaluate({ expression: 'window.TizenPortal&&window.TizenPortal.showToast&&window.TizenPortal.showToast(' + JSON.stringify(text) + ')' }, () => { });
+        }
+        // A tile on the home screen; the home screen takes it when it opens next
+        if (message.action === 'tile') store.addPending(message.url, message.title);
         if (message.action === 'title') store.setTitle(message.url, message.title);
         if (message.action === 'adblock-toggle') adblock.toggle();
         if (message.action === 'setting') settings.set(message.name, message.value);

@@ -7,12 +7,9 @@
 
 import { resolveUrlOrSearch } from '../core/utils.js';
 import { sendToService } from './history.js';
+import { drawCode } from './qr.js';
 import { movePointerBy, tapAtPointer, scrollAtPointer } from '../input/pointer.js';
 
-/** Side of the drawn code on a 1920-wide screen, in pixels. */
-var CODE_SIZE = 520;
-/** Light border the code needs to be readable, in squares. */
-var QUIET_SQUARES = 4;
 
 var overlay = null;
 var isOpen = false;
@@ -25,23 +22,6 @@ var KEY_ENTER = 13;
 
 function toast(text) {
   if (window.TizenPortal && window.TizenPortal.showToast) window.TizenPortal.showToast(text);
-}
-
-function drawCode(canvas, rows) {
-  var squares = rows.length + QUIET_SQUARES * 2;
-  var step = Math.floor(CODE_SIZE / squares);
-  canvas.width = canvas.height = step * squares;
-  var ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#000';
-  for (var row = 0; row < rows.length; row++) {
-    for (var col = 0; col < rows[row].length; col++) {
-      if (rows[row].charAt(col) === '1') {
-        ctx.fillRect((col + QUIET_SQUARES) * step, (row + QUIET_SQUARES) * step, step, step);
-      }
-    }
-  }
 }
 
 function build() {

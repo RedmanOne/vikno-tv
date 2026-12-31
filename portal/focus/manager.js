@@ -327,7 +327,9 @@ export function lockViewport(options) {
       document.head.appendChild(viewport);
     }
     
-    var content = 'width=' + opts.width + ', initial-scale=' + opts.initialScale;
+    // Without a scale the TV fits the given width to the screen (1280 becomes 1.5 times larger);
+    // with "initial-scale=1" it keeps the screen's own 1920
+    var content = 'width=' + opts.width + (opts.initialScale ? ', initial-scale=' + opts.initialScale : '');
     if (!opts.userScalable) {
       content += ', user-scalable=no';
     }
