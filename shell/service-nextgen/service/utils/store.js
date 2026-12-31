@@ -151,6 +151,16 @@ function setSetting(name, value) {
     save();
 }
 
+// The phone remote's key. Kept apart from the settings: those are handed to every site.
+function getPhoneKey() {
+    return load().phoneKey || '';
+}
+
+function setPhoneKey(key) {
+    load().phoneKey = key;
+    save();
+}
+
 function getIptv() {
     return load().iptv;
 }
@@ -171,4 +181,6 @@ function removeIptv(id) {
     return d.iptv;
 }
 
-module.exports = { getSettings, setSetting, getIptv, addIptv, removeIptv, getAdblock, setAdblockOn, countBlocked, cleanUrl, addVisit, setTitle, getHistory, removeVisit, clearHistory, addPending, takePending };
+module.exports = {
+    getPhoneKey,
+    setPhoneKey, getSettings, setSetting, getIptv, addIptv, removeIptv, getAdblock, setAdblockOn, countBlocked, cleanUrl, addVisit, setTitle, getHistory, removeVisit, clearHistory, addPending, takePending };

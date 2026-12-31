@@ -132,6 +132,9 @@ function forPage(runtime) {
     return settings.forPage() + adblock.forPage() + 'if(!(location.port==="8177"&&/^\\/portal\\//.test(location.pathname))){' + runtime + '\n}';
 }
 
+// How many times a search that Google refused is asked for again.
+const SEARCH_RETRIES = 5;
+
 // Message a site's injected script sends through the page console.
 const SIGNAL = '__vikno__:';
 
@@ -140,6 +143,7 @@ const SIGNAL = '__vikno__:';
 // security rules cannot block them.
 function watchPages(client) {
     let lastSignal = '';
+    let mainFrame = '';
     // For tools/pc-host.cjs, which looks at the TV's page through this link
     if (global.__vikno) global.__vikno.client = client;
 
@@ -165,7 +169,25 @@ function watchPages(client) {
     try {
         client.Page.enable();
         client.on('Page.frameNavigated', (msg) => {
-            if (msg.frame && !msg.frame.parentId) store.addVisit(msg.frame.url, '');
+            if (msg.frame && !msg.frame.parentId) {
+                mainFrame = msg.frame.id;
+                store.addVisit(msg.frame.url, '');
+            }
+        });
+        // Google now and then refuses an ordinary search from the TV's browser with a 403 page and
+        // answers the same address properly when asked again (measured on the TV: roughly every
+        // third request, at random). Asking again here, as soon as the refusal arrives, keeps the
+        // error page off the screen.
+        let refused = { url: '', count: 0 };
+        client.on('Network.responseReceived', (msg) => {
+            const response = msg.response;
+            if (msg.type !== 'Document' || !response || response.status !== 403) return;
+            if (!/^https:\/\/www\.google\.[a-z.]+\/search\?/.test(response.url)) return;
+            if (mainFrame && msg.frameId !== mainFrame) return;
+            if (refused.url !== response.url) refused = { url: response.url, count: 0 };
+            if (refused.count >= SEARCH_RETRIES) return;
+            refused.count++;
+            client.Page.navigate({ url: response.url }, () => { });
         });
         client.on('Page.loadEventFired', () => {
             client.Runtime.evaluate({ expression: 'JSON.stringify([location.href, document.title])', returnByValue: true }, (err, res) => {

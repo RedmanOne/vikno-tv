@@ -6,7 +6,8 @@
  */
 
 var MAX_RETRIES = 3;
-var RETRY_PAUSE_MS = 400;
+// The service asks again by itself, and sooner (see debugger.js); this is the fallback when it did not.
+var RETRY_PAUSE_MS = 2500;
 var COUNT_KEY = 'vikno-search-retry';
 
 function isRefusedSearch() {

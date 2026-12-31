@@ -680,8 +680,10 @@ function updateUrlFromCurrentLocation() {
   var display = cachedElements.display;
   var input = cachedElements.input;
   
-  // Use current window location
-  var url = window.location.href;
+  // The site's address without the browser's own payload. On the home screen the field starts
+  // empty: its own address means nothing to the person, and opening it loaded the home screen as a site.
+  var onPortal = !!(window.TizenPortal && window.TizenPortal.isPortalPage);
+  var url = onPortal ? '' : window.location.href.replace(/[#&?]tp=[^&#]*/, '');
   
   // Update both display and input
   if (display) {

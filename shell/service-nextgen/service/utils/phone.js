@@ -3,8 +3,9 @@
 // Text input from a phone. The TV shows a QR code; the phone opens the page
 // behind it and sends text, which lands in the page the TV is showing.
 // The phone talks to its own small server: the rest of the service stays
-// closed to the home network. The address in the QR code carries a key made
-// anew at every start, so only someone who saw the TV screen can send.
+// closed to the home network. The address in the QR code carries a key, so only
+// someone who saw the TV screen can send. The key is made once and kept: a phone
+// that scanned the code once can keep the page (on its home screen) and connect again.
 
 const http = require('http');
 const os = require('os');
@@ -30,10 +31,17 @@ const PRESS_KEY = '(function(c){var el=document.activeElement||document.body;' +
     'Object.defineProperty(e,"which",{get:function(){return c}});el.dispatchEvent(e);return e}' +
     'var d=ev("keydown");if(c===13&&!d.defaultPrevented&&el!==document.body&&el.click)el.click();' +
     'setTimeout(function(){ev("keyup")},60)})';
-const key = crypto.randomBytes(5).toString('hex');
+const store = require('./store.js');
+
+let key = store.getPhoneKey();
+if (!key) {
+    key = crypto.randomBytes(8).toString('hex');
+    store.setPhoneKey(key);
+}
 
 let client = null;
 let readPage = null;   // gives the phone page's file
+let readIcon = null;   // gives the app icon
 let server = null;
 
 function quiet() { }
@@ -147,6 +155,23 @@ function onRequest(req, res) {
     const parts = req.url.split('?');
     const hasKey = ('&' + (parts[1] || '') + '&').indexOf('&k=' + key + '&') !== -1;
 
+    // What a phone needs to keep the remote on its home screen as an app
+    if (req.method === 'GET' && parts[0] === '/manifest.json' && hasKey) {
+        return answer(res, 200, {
+            name: 'Vikno — пульт', short_name: 'Vikno', start_url: '/?k=' + key, display: 'standalone',
+            background_color: '#10141e', theme_color: '#10141e',
+            icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png' }]
+        });
+    }
+    if (req.method === 'GET' && parts[0] === '/icon.png') {
+        return readIcon().then((data) => {
+            res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' });
+            res.end(data);
+        }).catch(() => {
+            res.writeHead(404);
+            res.end();
+        });
+    }
     if (req.method === 'GET' && parts[0] === '/') {
         return readPage().then((data) => {
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -178,10 +203,11 @@ function onRequest(req, res) {
     res.end();
 }
 
-// Called once at service start. getPage() resolves with the phone page's file.
-function start(getPage) {
+// Called once at service start. getPage() and getIcon() resolve with the phone page's file and the app icon.
+function start(getPage, getIcon) {
     if (server) return;
     readPage = getPage;
+    readIcon = getIcon;
     server = http.createServer(onRequest);
     server.on('error', (err) => console.log('Vikno: phone input is off: ' + err.message));
     // The remote (touchpad, buttons, live typing) talks over a WebSocket; the key is checked as it connects.

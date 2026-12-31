@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>Vikno — пульт</title>
+<meta name="theme-color" content="#10141e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Vikno">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png">
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; margin: 0; }
@@ -388,6 +394,14 @@
       submitText();
     }
   });
+
+  // The manifest carries the key, so the page kept on the phone's home screen opens connected
+  if (token) {
+    var manifest = document.createElement('link');
+    manifest.rel = 'manifest';
+    manifest.href = '/manifest.json?k=' + encodeURIComponent(token);
+    document.head.appendChild(manifest);
+  }
 
   if (token) connect();
   else setStatus('Відкрийте цю сторінку через QR-код на телевізорі', false);
