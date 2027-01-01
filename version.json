@@ -1,6 +1,6 @@
 {
  "version": "0.1.0",
- "build": 2701011432,
+ "build": 2701011447,
  "loader": 1,
  "files": [
   {
@@ -45,8 +45,8 @@
   },
   {
    "path": "service.js",
-   "size": 2241190,
-   "sha256": "daedd467f56c827e62c5816bbd33d76a8b027494bf1f1e6c16252d7f278c9119"
+   "size": 2242468,
+   "sha256": "10ed69a1aaaa1a9a3c44c09b57498bf5f5946b2ef832fc7c6834e7fd08f23a9c"
   }
  ]
 }
