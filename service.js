@@ -37661,26 +37661,37 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
       client.on('Runtime.executionContextCreated', function (msg) {
         if (!mdl.evaluateScriptOnDocumentStart && mdl.name !== '') {
           var cache = modulesCache.get(mdl.fullName);
+          var contextId = msg.context.id;
+          // The runtime goes into the page itself only. A frame inside the page (an advert,
+          // an embedded player) gets a few lines instead: a copy of the runtime in each one
+          // made pages with many frames freeze.
+          var inject = function inject(runtime) {
+            client.Runtime.evaluate({
+              expression: 'window.top===window',
+              contextId: contextId,
+              returnByValue: true
+            }, function (err, res) {
+              var isPage = err || !res || !res.result || res.result.value !== false;
+              if (!isPage) return client.Runtime.evaluate({
+                expression: forFrame(),
+                contextId: contextId
+              });
+              client.Runtime.evaluate({
+                expression: EARLY,
+                contextId: contextId
+              });
+              client.Runtime.evaluate({
+                expression: forPage(runtime),
+                contextId: contextId
+              });
+            });
+          };
           if (cache) {
-            client.Runtime.evaluate({
-              expression: EARLY,
-              contextId: msg.context.id
-            });
-            client.Runtime.evaluate({
-              expression: forPage(cache),
-              contextId: msg.context.id
-            });
+            inject(cache);
           } else {
-            client.Runtime.evaluate({
-              expression: EARLY,
-              contextId: msg.context.id
-            });
             getRuntime().then(function (modFile) {
               modulesCache.set(mdl.fullName, modFile);
-              client.Runtime.evaluate({
-                expression: forPage(modFile),
-                contextId: msg.context.id
-              });
+              inject(modFile);
             })["catch"](function (e) {
               client.Runtime.evaluate({
                 expression: "alert(\"Failed to load module: '".concat(mdl.fullName, "'. Please relaunch TizenBrew to try again.\")"),
@@ -37791,6 +37802,35 @@ function forPage(runtime) {
   return settings.forPage() + adblock.forPage() + 'if(!(location.port==="8177"&&/^\\/portal\\//.test(location.pathname))){' + runtime + '\n}';
 }
 
+// What a frame inside a page gets instead of the runtime: the advert-hiding styles, and the remote's
+// keys passed up to the page - when the frame has the focus (after a click in it) the page would
+// otherwise never see the arrows, and the cursor would stop.
+var FRAME_KEYS = '(function(){if(window.__viknoFrame)return;window.__viknoFrame=1;' + 'var K={37:1,38:1,39:1,40:1,13:1,10009:1,403:1,404:1,405:1,406:1,427:1,428:1,10252:1,412:1,417:1,415:1,19:1,413:1};' + 'function pass(e){if(!K[e.keyCode]||!e.isTrusted)return;' + 'var t=e.target,n=t&&t.tagName;if((n==="INPUT"||n==="TEXTAREA"||(t&&t.isContentEditable))&&e.keyCode!==10009&&(e.keyCode<403||e.keyCode>406))return;' + 'e.preventDefault();e.stopImmediatePropagation();' + 'try{window.top.postMessage({__viknoKey:{type:e.type,keyCode:e.keyCode,repeat:!!e.repeat}},"*")}catch(x){}}' + 'window.addEventListener("keydown",pass,true);window.addEventListener("keyup",pass,true)})();';
+function forFrame() {
+  return adblock.forPage() + FRAME_KEYS;
+}
+
+// The cursor's presses go to the page as real mouse events: they reach inside frames and
+// players, which made-up events from a script cannot.
+var MOUSE_TYPES = {
+  mousePressed: 1,
+  mouseReleased: 1,
+  mouseMoved: 1
+};
+function sendMouse(client, message) {
+  var x = Number(message.x),
+    y = Number(message.y);
+  if (!MOUSE_TYPES[message.type] || !isFinite(x) || !isFinite(y)) return;
+  var held = message.type !== 'mouseMoved' || message.held;
+  client.send('Input.dispatchMouseEvent', {
+    type: message.type,
+    x: Math.round(x),
+    y: Math.round(y),
+    button: held ? 'left' : 'none',
+    clickCount: message.type === 'mouseMoved' ? 0 : 1
+  }, function () {});
+}
+
 // How many times a search that Google refused is asked for again.
 var SEARCH_RETRIES = 5;
 
@@ -37821,7 +37861,7 @@ function watchPages(client) {
       var added = store.toggleBookmark(message.url, message.title);
       var _text = added === null ? 'Цю сторінку не можна додати' : added ? 'Додано в закладки' : 'Прибрано із закладок';
       client.Runtime.evaluate({
-        expression: 'window.TizenPortal&&window.TizenPortal.showToast&&window.TizenPortal.showToast(' + JSON.stringify(_text) + ')'
+        expression: 'window.TizenPortal&&window.TizenPortal.showToast?window.TizenPortal.showToast(' + JSON.stringify(_text) + '):window.__viknoNote&&window.__viknoNote(' + JSON.stringify(_text) + ')'
       }, function () {});
     }
     // A tile on the home screen; the home screen takes it when it opens next
@@ -37831,6 +37871,7 @@ function watchPages(client) {
     if (message.action === 'setting') settings.set(message.name, message.value);
     if (message.action === 'suggest') settings.suggest(message.query);
     if (message.action === 'phone') phone.show();
+    if (message.action === 'mouse') sendMouse(client, message);
   }
   try {
     client.Page.enable();
@@ -39194,6 +39235,83 @@ function playbackHeaders(headers) {
   }
   return out;
 }
+
+// ---- Subtitles the page loads or offers ----
+
+var SUBTITLE_URL = /\.(vtt|srt)(?:[?&#%;\/]|$)/i;
+var MAX_SUBTITLES = 12;
+var MAX_SUBTITLE_PAGES = 20;
+var LANGUAGES = {
+  uk: 'Українська',
+  ukr: 'Українська',
+  ua: 'Українська',
+  en: 'English',
+  eng: 'English',
+  pl: 'Polski',
+  pol: 'Polski',
+  de: 'Deutsch',
+  ger: 'Deutsch',
+  deu: 'Deutsch',
+  fr: 'Français',
+  fre: 'Français',
+  fra: 'Français',
+  es: 'Español',
+  spa: 'Español',
+  it: 'Italiano',
+  ita: 'Italiano',
+  ru: 'Русский',
+  rus: 'Русский'
+};
+var subtitlesByPage = {};
+var subtitlePages = [];
+function languageName(code) {
+  return LANGUAGES[String(code || '').toLowerCase().split('-')[0]] || '';
+}
+
+// A language written in the file's address, as in "film.uk.vtt" or "/subs/eng/film.srt"
+function languageFromUrl(url) {
+  var path = String(url).split(/[?#]/)[0].toLowerCase();
+  var found = /(?:^|[._\-\/])([a-z]{2,3})(?:[._\-\/][^\/]*)?\.(?:vtt|srt)$/.exec(path);
+  return found ? languageName(found[1]) : '';
+}
+function addSubtitle(url, headers, label, language) {
+  if (!page.url || page.skip || !/^https?:\/\//i.test(url)) return;
+  var list = subtitlesByPage[page.url];
+  if (!list) {
+    list = subtitlesByPage[page.url] = [];
+    subtitlePages.push(page.url);
+    if (subtitlePages.length > MAX_SUBTITLE_PAGES) delete subtitlesByPage[subtitlePages.shift()];
+  }
+  var known = list.filter(function (item) {
+    return item.url === url;
+  })[0];
+  var name = String(label || '').slice(0, 40) || languageName(language) || languageFromUrl(url);
+  if (known) {
+    if (name && !known.name) known.name = name;
+    return;
+  }
+  if (list.length >= MAX_SUBTITLES) return;
+  list.push({
+    url: url,
+    headers: playbackHeaders(headers),
+    name: name
+  });
+}
+function subtitlesFor(item) {
+  return (subtitlesByPage[item.pageUrl] || []).map(function (one, index) {
+    return {
+      label: one.name || 'Субтитри ' + (index + 1),
+      src: '/relay?id=' + item.id + '&sub=' + index
+    };
+  });
+}
+
+// The player's browser reads WebVTT only; SubRip differs by the first line and the comma in times.
+function toVtt(text) {
+  text = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  if (/^WEBVTT/.test(text)) return text;
+  return 'WEBVTT\n\n' + text.replace(/(\d\d:\d\d:\d\d),(\d\d\d)/g, '$1.$2');
+}
 function reset(url) {
   page = {
     url: url || '',
@@ -39453,6 +39571,7 @@ function push() {
     expression: 'window.__viknoVideos&&window.__viknoVideos(' + JSON.stringify(publicList()) + ')'
   }, function () {});
 }
+var TRACKS_ON_PAGE = 'JSON.stringify([].slice.call(document.querySelectorAll("video track")).filter(function(t){' + 'return t.src&&(!t.kind||t.kind==="subtitles"||t.kind==="captions")}).slice(0,12).map(function(t){return[t.src,t.label||"",t.srclang||""]}))';
 function attach(newClient) {
   client = newClient;
   reset('');
@@ -39463,6 +39582,7 @@ function attach(newClient) {
     if (page.skip || !msg.request) return;
     var url = msg.request.url;
     rememberRequest(msg.requestId, url, msg.request.headers);
+    if (SUBTITLE_URL.test(url)) addSubtitle(url, msg.request.headers);
     var type = typeFromUrl(url);
     if (!type && !acceptUsed) {
       var accept = header(msg.request.headers, 'accept');
@@ -39497,6 +39617,18 @@ function attach(newClient) {
       }
       if (items.length) push();
     });
+    // Subtitles the page's own player offers but has not loaded yet
+    client.Runtime.evaluate({
+      expression: TRACKS_ON_PAGE,
+      returnByValue: true
+    }, function (err, res) {
+      if (err || !res || !res.result || typeof res.result.value !== 'string') return;
+      try {
+        JSON.parse(res.result.value).forEach(function (track) {
+          return addSubtitle(track[0], {}, track[1], track[2]);
+        });
+      } catch (e) {}
+    });
   });
   client.on('disconnect', function () {
     if (client === newClient) client = null;
@@ -39530,7 +39662,8 @@ function siblings(id) {
     if (byId[key].pageUrl === item.pageUrl) out.push({
       id: key,
       label: label(byId[key]),
-      seconds: byId[key].seconds
+      seconds: byId[key].seconds,
+      source: sourceOf(byId[key].url)
     });
   }
   return out;
@@ -39552,6 +39685,7 @@ function info(id) {
     direct: item.url,
     relayed: '/relay?id=' + item.id,
     others: siblings(id),
+    subtitles: subtitlesFor(item),
     list: item.list || '',
     channel: item.channel,
     channels: item.channels || 0
@@ -39570,10 +39704,31 @@ function rewritePlaylist(text, baseUrl, id) {
   }).join('\n');
 }
 
+// Answers /relay?id=..&sub=N: a subtitle file of the video's page, as WebVTT.
+function relaySubtitle(item, index, res) {
+  var one = (subtitlesByPage[item.pageUrl] || [])[+index];
+  if (!one) return res.status(404).send('Not found');
+  var headers = Object.assign({}, one.headers);
+  if (!header(headers, 'referer') && item.pageUrl) headers.Referer = item.pageUrl;
+  fetch(one.url, {
+    headers: headers,
+    timeout: 15000
+  }).then(function (upstream) {
+    return upstream.text();
+  }).then(function (text) {
+    res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.send(toVtt(text));
+  })["catch"](function (err) {
+    if (!res.headersSent) res.status(502).send('Relay failed: ' + err.message);
+  });
+}
+
 // Answers /relay?id=..[&u=..]: fetches for the player with the site's headers.
 function relay(req, res) {
   var query = urlLib.parse(req.url, true).query;
   var item = byId[query.id];
+  if (item && query.sub !== undefined) return relaySubtitle(item, query.sub, res);
   var target = query.u || item && item.url;
   if (!item || !/^https?:\/\//i.test(target || '')) return res.status(404).send('Not found');
   var headers = Object.assign({}, item.headers);
@@ -39613,7 +39768,9 @@ module.exports = {
   readHls: readHls,
   readDash: readDash,
   rewritePlaylist: rewritePlaylist,
-  publicList: publicList
+  publicList: publicList,
+  toVtt: toVtt,
+  languageFromUrl: languageFromUrl
 };
 
 /***/ },
