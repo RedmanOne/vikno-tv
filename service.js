@@ -389,6 +389,12 @@ module.exports.onStart = function () {
             }
             break;
           }
+        // The app's start screen reports how long its steps took
+        case Events.Log:
+          {
+            console.log('start screen: ' + String(payload).slice(0, 300));
+            break;
+          }
         case Events.Ready:
           {
             wsConn.isReady = true;
@@ -37746,7 +37752,7 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
       appControlData = null;
     }).on('error', function (err) {
       console.log('No link to the browser page yet (try ' + attempts + '): ' + (err && err.message));
-      if (attempts >= 15) {
+      if (attempts >= 45) {
         if (!isAnotherApp) {
           clientConn.send(clientConn.Event(Events.Error, 'Failed to connect to the debugger'));
           inDebug.tizenDebug = false;
@@ -37756,10 +37762,10 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
       attempts++;
       setTimeout(function () {
         return startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appControlData, isAnotherApp, attempts);
-      }, 750);
+      }, 250);
     });
   } catch (e) {
-    if (attempts >= 15) {
+    if (attempts >= 45) {
       if (!isAnotherApp) {
         clientConn.send(clientConn.Event(Events.Error, 'Failed to connect to the debugger'));
         inDebug.tizenDebug = false;
@@ -37769,7 +37775,7 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
     attempts++;
     setTimeout(function () {
       return startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appControlData, isAnotherApp, attempts);
-    }, 750);
+    }, 250);
     return;
   }
 }
@@ -38031,7 +38037,7 @@ function two(n) {
 }
 function stamp() {
   var d = new Date();
-  return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
+  return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) + '.' + ('00' + d.getMilliseconds()).slice(-3);
 }
 function text(value) {
   if (value instanceof Error) return value.stack || value.message;
@@ -39641,7 +39647,8 @@ var Events = {
   GetServiceStatuses: 7,
   Error: 8,
   CanLaunchModules: 9,
-  ModuleAction: 10
+  ModuleAction: 10,
+  Log: 20
 };
 module.exports = {
   Connection: Connection,
