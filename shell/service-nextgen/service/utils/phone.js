@@ -9,15 +9,18 @@
 
 const http = require('http');
 const https = require('https');
+const net = require('net');
 const os = require('os');
 const crypto = require('crypto');
 const qrcode = require('qrcode-generator');
 // The TV's old Node.js needs the old WebSocket library (as in index.js)
 const WebSocket = process.version === 'v4.4.3' ? require('ws-old') : require('ws-new');
 
+// One port serves the remote both plainly and over https (a phone's browser gives a page the
+// microphone only over https): a single port is all a firewall has to let through
 const PORT = 8178;
-// The same remote over https: a phone's browser gives a page the microphone only there
-const SECURE_PORT = 8180;
+// A connection that starts with this byte is a TLS handshake
+const TLS_FIRST_BYTE = 0x16;
 const MAX_TEXT_BYTES = 4000;
 const ANSWER_WAIT_MS = 5000;
 const HOME_PAGE = ((global.__vikno && global.__vikno.pcHost) || 'http://127.0.0.1:8177') + '/portal/index.html';
@@ -220,15 +223,29 @@ function start(getPage, getIcon) {
     readPage = getPage;
     readIcon = getIcon;
     server = http.createServer(onRequest);
-    server.on('error', (err) => console.log('Vikno: phone input is off: ' + err.message));
-    listen(server, PORT);
+    server.on('error', quiet);
+    addSockets(server);
+    let secure = null;
     try {
-        const secure = https.createServer(ownCertificate(), onRequest);
-        secure.on('error', (err) => console.log('Vikno: voice from the phone is off: ' + err.message));
-        listen(secure, SECURE_PORT);
+        secure = https.createServer(ownCertificate(), onRequest);
+        secure.on('error', quiet);
+        addSockets(secure);
     } catch (err) {
         console.log('Vikno: voice from the phone is off: ' + err.message);
     }
+    // Neither server listens itself: the first byte of each connection tells which one it is for
+    const front = net.createServer((socket) => {
+        socket.on('error', quiet);
+        socket.once('data', (first) => {
+            socket.pause();
+            const target = (first[0] === TLS_FIRST_BYTE && secure) ? secure : server;
+            socket.unshift(first);
+            target.emit('connection', socket);
+            process.nextTick(() => socket.resume());
+        });
+    });
+    front.on('error', (err) => console.log('Vikno: phone input is off: ' + err.message));
+    front.listen(PORT, '0.0.0.0');
 }
 
 // The kept certificate, or a new one when there is none, it ends soon, or the address changed
@@ -242,7 +259,7 @@ function ownCertificate() {
     return { key: cert.key, cert: cert.cert };
 }
 
-function listen(anyServer, port) {
+function addSockets(anyServer) {
     // The remote (touchpad, buttons, live typing) talks over a WebSocket; the key is checked as it connects.
     const sockets = new WebSocket.Server({
         server: anyServer,
@@ -259,7 +276,6 @@ function listen(anyServer, port) {
         } catch (e) { }
     });
     sockets.on('error', quiet);
-    anyServer.listen(port, '0.0.0.0');
 }
 
 // Called when the debugger link to the browser page is up.
