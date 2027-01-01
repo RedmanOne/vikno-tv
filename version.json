@@ -1,6 +1,6 @@
 {
  "version": "0.1.0",
- "build": 2701011414,
+ "build": 2701011429,
  "loader": 1,
  "files": [
   {
@@ -30,8 +30,8 @@
   },
   {
    "path": "portal/phone.html",
-   "size": 16550,
-   "sha256": "335392a8faa0ebfd50436eb75bbd43f9bcbfbb7069512d49721bcaf74eaef8f8"
+   "size": 16561,
+   "sha256": "790d23ed7729daf627e3036688f5f61e87201752253f2fb02107bf1c1008b29b"
   },
   {
    "path": "portal/player.html",
@@ -45,8 +45,8 @@
   },
   {
    "path": "service.js",
-   "size": 2240585,
-   "sha256": "c359874041f6853ca7c751c6d06be63edfa4cede7c42409fa458c6d962dbe25c"
+   "size": 2241190,
+   "sha256": "daedd467f56c827e62c5816bbd33d76a8b027494bf1f1e6c16252d7f278c9119"
   }
  ]
 }
