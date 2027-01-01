@@ -105,7 +105,7 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
             appControlData = null;
         }).on('error', (err) => {
             console.log('No link to the browser page yet (try ' + attempts + '): ' + (err && err.message));
-            if (attempts >= 15) {
+            if (attempts >= 45) {
                 if (!isAnotherApp) {
                     clientConn.send(clientConn.Event(Events.Error, 'Failed to connect to the debugger'));
                     inDebug.tizenDebug = false;
@@ -113,10 +113,10 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
                 } else return;
             }
             attempts++;
-            setTimeout(() => startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appControlData, isAnotherApp, attempts), 750)
+            setTimeout(() => startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appControlData, isAnotherApp, attempts), 250)
         });
     } catch (e) {
-        if (attempts >= 15) {
+        if (attempts >= 45) {
             if (!isAnotherApp) {
                 clientConn.send(clientConn.Event(Events.Error, 'Failed to connect to the debugger'));
                 inDebug.tizenDebug = false;
@@ -124,7 +124,7 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
             } else return;
         }
         attempts++;
-        setTimeout(() => startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appControlData, isAnotherApp, attempts), 750)
+        setTimeout(() => startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appControlData, isAnotherApp, attempts), 250)
         return;
     }
 }
