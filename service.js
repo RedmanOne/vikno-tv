@@ -39375,30 +39375,74 @@ function getText(url, headers) {
 }
 
 // What a playlist says about itself. Exported for tests.
+var MAX_HEIGHT = 1080; // this TV shows nothing above it
+
+// One quality out of a playlist that offers several: the best one up to 1080p (as BrowseHere picks),
+// else the smallest. Returns { width, height, uri, line } or null when there is no picture at all.
+function chooseVariant(lines) {
+  var best = null;
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i].indexOf('#EXT-X-STREAM-INF') !== 0) continue;
+    var size = /RESOLUTION=(\d+)x(\d+)/i.exec(lines[i]);
+    var codecs = /CODECS="([^"]*)"/i.exec(lines[i]);
+    if (!size && codecs && !/avc|hvc|hev|vp0?9|av01/i.test(codecs[1])) continue; // sound only
+    var rate = /[:,]BANDWIDTH=(\d+)/i.exec(lines[i]);
+    var uri = '';
+    for (var j = i + 1; j < lines.length; j++) {
+      if (lines[j] && lines[j].charAt(0) !== '#') {
+        uri = lines[j].trim();
+        break;
+      }
+    }
+    var variant = {
+      width: size ? +size[1] : 0,
+      height: size ? +size[2] : 0,
+      rate: rate ? +rate[1] : 0,
+      uri: uri,
+      line: i
+    };
+    if (!best) {
+      best = variant;
+      continue;
+    }
+    var fits = variant.height <= MAX_HEIGHT,
+      bestFits = best.height <= MAX_HEIGHT;
+    var bigger = variant.height > best.height || variant.height === best.height && variant.rate > best.rate;
+    if (fits && bestFits ? bigger : fits && !bestFits || !fits && !bestFits && !bigger) best = variant;
+  }
+  return best;
+}
+
+// The same playlist with one quality left in it. The TV's own switching between qualities makes
+// the sound swell and fade, so the player is given nothing to switch between. Sound and subtitle
+// tracks of the playlist stay; every address becomes a full one, since the text is served from here.
+function pinMaster(text, baseUrl) {
+  var lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/);
+  var best = chooseVariant(lines);
+  if (!best || !best.uri) return null;
+  var out = [];
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i];
+    if (line.indexOf('#EXT-X-I-FRAME-STREAM-INF') === 0) continue;
+    if (line.indexOf('#EXT-X-STREAM-INF') === 0) {
+      // Skip the entry together with its address, unless it is the chosen one
+      var j = i + 1;
+      while (j < lines.length && (!lines[j] || lines[j].charAt(0) === '#')) j++;
+      if (i === best.line) out.push(line, urlLib.resolve(baseUrl, best.uri));
+      i = j;
+      continue;
+    }
+    out.push(line.charAt(0) === '#' ? line.replace(/URI="([^"]+)"/g, function (all, uri) {
+      return 'URI="' + urlLib.resolve(baseUrl, uri) + '"';
+    }) : line);
+  }
+  return out.join('\n');
+}
 function readHls(text) {
   if (text.replace(/^\uFEFF/, '').trim().indexOf('#EXTM3U') !== 0) return null;
   var lines = text.split(/\r?\n/);
   if (text.indexOf('#EXT-X-STREAM-INF') !== -1) {
-    var best = null;
-    for (var i = 0; i < lines.length; i++) {
-      if (lines[i].indexOf('#EXT-X-STREAM-INF') !== 0) continue;
-      var size = /RESOLUTION=(\d+)x(\d+)/i.exec(lines[i]);
-      var codecs = /CODECS="([^"]*)"/i.exec(lines[i]);
-      if (!size && codecs && !/avc|hvc|hev|vp0?9|av01/i.test(codecs[1])) continue; // sound only
-      var uri = '';
-      for (var j = i + 1; j < lines.length; j++) {
-        if (lines[j] && lines[j].charAt(0) !== '#') {
-          uri = lines[j].trim();
-          break;
-        }
-      }
-      var variant = {
-        width: size ? +size[1] : 0,
-        height: size ? +size[2] : 0,
-        uri: uri
-      };
-      if (!best || variant.height > best.height) best = variant;
-    }
+    var best = chooseVariant(lines);
     return best ? {
       master: true,
       width: best.width,
@@ -39409,12 +39453,12 @@ function readHls(text) {
   var seconds = 0,
     segments = 0,
     soundOnly = true;
-  for (var _i = 0; _i < lines.length; _i++) {
-    var inf = /^#EXTINF:([\d.]+)/.exec(lines[_i]);
+  for (var i = 0; i < lines.length; i++) {
+    var inf = /^#EXTINF:([\d.]+)/.exec(lines[i]);
     if (inf) {
       seconds += parseFloat(inf[1]);
       segments++;
-    } else if (lines[_i] && lines[_i].charAt(0) !== '#' && !/\.(aac|mp3|m4a)(\?|$)/i.test(lines[_i])) soundOnly = false;
+    } else if (lines[i] && lines[i].charAt(0) !== '#' && !/\.(aac|mp3|m4a)(\?|$)/i.test(lines[i])) soundOnly = false;
   }
   if (!segments || soundOnly) return null;
   return {
@@ -39465,7 +39509,8 @@ function probe(candidate) {
         width: info.width,
         height: info.height,
         seconds: 0,
-        live: false
+        live: false,
+        master: true
       };
       if (!info.variant) return result;
       return getText(urlLib.resolve(candidate.url, info.variant), candidate.headers).then(function (inner) {
@@ -39531,7 +39576,8 @@ function publish(candidate, info) {
     height: info.height,
     seconds: Math.round(info.seconds || 0),
     live: !!info.live,
-    bytes: candidate.bytes || 0
+    bytes: candidate.bytes || 0,
+    master: !!info.master
   };
   byId[id] = item;
   items.push(item);
@@ -39684,6 +39730,7 @@ function info(id) {
     live: item.live,
     direct: item.url,
     relayed: '/relay?id=' + item.id,
+    pinned: item.master ? '/relay?id=' + item.id + '&pin=1' : '',
     others: siblings(id),
     subtitles: subtitlesFor(item),
     list: item.list || '',
@@ -39702,6 +39749,24 @@ function rewritePlaylist(text, baseUrl, id) {
     });
     return through(line.trim());
   }).join('\n');
+}
+
+// Answers /relay?id=..&pin=1: the video's playlist with one quality in it (see pinMaster).
+function relayPinned(item, res) {
+  fetch(item.url, {
+    headers: Object.assign({}, item.headers),
+    timeout: 15000
+  }).then(function (upstream) {
+    return upstream.text().then(function (text) {
+      var pinned = pinMaster(text, upstream.url || item.url);
+      if (!pinned) return res.status(404).send('Not found');
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.send(pinned);
+    });
+  })["catch"](function (err) {
+    if (!res.headersSent) res.status(502).send('Relay failed: ' + err.message);
+  });
 }
 
 // Answers /relay?id=..&sub=N: a subtitle file of the video's page, as WebVTT.
@@ -39729,6 +39794,7 @@ function relay(req, res) {
   var query = urlLib.parse(req.url, true).query;
   var item = byId[query.id];
   if (item && query.sub !== undefined) return relaySubtitle(item, query.sub, res);
+  if (item && query.pin) return relayPinned(item, res);
   var target = query.u || item && item.url;
   if (!item || !/^https?:\/\//i.test(target || '')) return res.status(404).send('Not found');
   var headers = Object.assign({}, item.headers);
@@ -39770,7 +39836,8 @@ module.exports = {
   rewritePlaylist: rewritePlaylist,
   publicList: publicList,
   toVtt: toVtt,
-  languageFromUrl: languageFromUrl
+  languageFromUrl: languageFromUrl,
+  pinMaster: pinMaster
 };
 
 /***/ },

@@ -7,7 +7,7 @@
 <style>
   /* The app's own video player. Layout and behaviour follow the BrowseHere
      TV browser: title on top, time bar and round buttons at the bottom,
-     lists (videos, speed, subtitles) in a panel at the right. */
+     lists (videos, subtitles) in a panel at the right. */
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; background: #000; overflow: hidden; font-family: sans-serif; color: #fff; }
   video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; }
@@ -44,7 +44,6 @@
   #star { position: absolute; left: 0; top: 0; margin: 0; font-size: 36px; display: none; }
   #side { position: absolute; right: 0; top: 0; }
   #side .button { width: auto; min-width: 110px; padding: 0 26px; border-radius: 40px; margin: 0 0 0 24px; display: none; }
-  #side #speed { display: inline-block; }
 
   #panel { position: absolute; right: 16px; top: 16px; bottom: 16px; width: 614px; padding: 56px 32px 24px; border-radius: 18px;
            background: rgba(16, 18, 24, 0.94); display: none; }
@@ -95,7 +94,6 @@
       <div class="button" id="forward">+15</div>
       <div id="side">
         <div class="button" id="list"></div>
-        <div class="button" id="speed">1×</div>
         <div class="button" id="subs">Субтитри</div>
       </div>
     </div>
@@ -115,7 +113,6 @@
   var SCRUB_PARTS = 20;              // one arrow press on the bar moves 1/20 of the video
   var REWIND_SEC = 5;
   var FORWARD_SEC = 15;
-  var SPEEDS = [0.5, 1, 1.25, 1.5, 2, 2.5, 3];
   var START_TIMEOUT_MS = 15000;      // no picture by then: try the other way of loading
   var RESUME_MIN_SEC = 10;           // do not resume this close to the start...
   var RESUME_END_GAP_SEC = 30;       // ...or to the end
@@ -133,7 +130,7 @@
   var controls = document.getElementById('controls');
   var bar = document.getElementById('bar');
   var cursor = document.getElementById('cursor');
-  var ALL_BUTTONS = ['star', 'rewind', 'play', 'forward', 'list', 'speed', 'subs'];
+  var ALL_BUTTONS = ['star', 'rewind', 'play', 'forward', 'list', 'subs'];
 
   var info = null;
   var sources = [];        // addresses to try, in order
@@ -145,7 +142,6 @@
   var focus = 'play';      // 'bar' or a button id
   var scrubTo = null;      // position picked on the bar, not yet applied
   var scrubTimer = null;
-  var speedIndex = 1;
   var noteTimer = null;
   var panel = null;        // the open list: { rows: [{ text, more, checked, choose }], index }
   var cursorX = 960;
@@ -186,7 +182,7 @@
     box.style.display = 'block';
   }
 
-  // Choices kept while the app is open, separately for every site (as BrowseHere does with speed)
+  // Choices kept while the app is open, separately for every site
   function siteKey(name) {
     var host = /^https?:\/\/([^\/:?#]+)/.exec((info && (info.pageUrl || info.direct)) || '');
     return 'vikno-' + name + ':' + (host ? host[1] : '');
@@ -260,7 +256,9 @@
 
       // Straight from the site first; if it refuses, through the app, which
       // repeats the headers the site itself used.
-      sources = [info.direct, info.relayed];
+      // A playlist with several qualities is played in one of them: the TV's own switching
+      // between qualities spoils the sound.
+      sources = [info.pinned || info.direct, info.relayed];
       trySource();
       showControls();
     };
@@ -374,12 +372,11 @@
     el('played').style.width = (part * 100) + '%';
     el('knob').style.left = (part * 100) + '%';
     el('play').textContent = video.paused ? '▶' : '❚❚';
-    el('speed').textContent = SPEEDS[speedIndex] + '×';
 
     bar.className = focus === 'bar' ? 'focused' : '';
     for (var i = 0; i < ALL_BUTTONS.length; i++) {
       var id = ALL_BUTTONS[i];
-      var off = live && (id === 'rewind' || id === 'forward' || id === 'speed');
+      var off = live && (id === 'rewind' || id === 'forward');
       el(id).className = 'button' + (focus === id && !panel ? ' focused' : '') + (off ? ' off' : '');
     }
   }
@@ -439,14 +436,6 @@
     scrubTo = null;
   }
 
-  function setSpeed(index) {
-    if (isLive()) return;
-    speedIndex = index;
-    video.playbackRate = SPEEDS[speedIndex];
-    // Not kept for the next video: this TV plays sound badly, or not at all, at any speed but the usual
-    if (SPEEDS[speedIndex] !== 1) note('На іншій швидкості телевізор може грати без звуку');
-  }
-
   function bookmark() {
     // The app keeps the bookmarks; it answers with a note on the screen
     console.log('__vikno__:' + JSON.stringify({ action: 'bookmark', url: info.pageUrl, title: info.title || '', at: Date.now() }));
@@ -457,7 +446,6 @@
     else if (focus === 'play') togglePlay();
     else if (focus === 'rewind') seekBy(-REWIND_SEC);
     else if (focus === 'forward') seekBy(FORWARD_SEC);
-    else if (focus === 'speed') { if (!isLive()) openSpeedPanel(); }
     else if (focus === 'list') openListPanel();
     else if (focus === 'subs') openSubtitlesPanel();
     else if (focus === 'star') bookmark();
@@ -482,7 +470,7 @@
     else window.location.href = '/portal/index.html';
   }
 
-  // ---- Lists at the right: videos of the page, speed, subtitles ----
+  // ---- Lists at the right: videos of the page, subtitles ----
 
   function openPanel(title, rows) {
     panel = { rows: rows, index: 0 };
@@ -541,12 +529,6 @@
     closePanel();
     row.choose();
     render();
-  }
-
-  function openSpeedPanel() {
-    openPanel('Швидкість', SPEEDS.map(function (speed, index) {
-      return { text: speed + '×', checked: index === speedIndex, choose: function () { setSpeed(index); } };
-    }));
   }
 
   function openListPanel() {
@@ -746,8 +728,6 @@
 
   video.addEventListener('loadedmetadata', function () {
     resume();
-    // The speed is touched only when it is not the usual one: the TV's sound is best left alone
-    if (!isLive() && SPEEDS[speedIndex] !== 1) video.playbackRate = SPEEDS[speedIndex];
     render();
   });
   video.addEventListener('playing', function () {
@@ -756,8 +736,6 @@
       clearTimeout(startTimer);
     }
     el('spinner').style.display = 'none';
-    // A new source starts at the usual speed again
-    if (!isLive() && video.playbackRate !== SPEEDS[speedIndex]) video.playbackRate = SPEEDS[speedIndex];
     render();
   });
   video.addEventListener('waiting', function () { el('spinner').style.display = 'block'; });
