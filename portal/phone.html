@@ -81,6 +81,7 @@
   'use strict';
 
   var RECONNECT_MS = 1500;
+  var SECURE_PORT = 8180;             // the same remote over https, for the microphone
   var MOVE_SEND_MS = 30;          // touchpad moves are summed and sent this often
   var TAP_MAX_MS = 250;
   var TAP_MAX_MOVE = 10;
@@ -115,7 +116,7 @@
   function connect() {
     setStatus('Підключення…', false);
     try {
-      socket = new WebSocket('ws://' + window.location.host + '/ws?k=' + encodeURIComponent(token));
+      socket = new WebSocket((window.location.protocol === 'https:' ? 'wss://' : 'ws://') + window.location.host + '/ws?k=' + encodeURIComponent(token));
     } catch (err) {
       setTimeout(connect, RECONNECT_MS);
       return;
@@ -214,14 +215,46 @@
         stopListening();
       }
     }
+    if (Recognition && token && window.location.protocol === 'http:') {
+      // The phone's browser gives the microphone only to a page opened over https
+      if (window.confirm('Для голосу пульт відкриється у захищеному режимі. Браузер один раз покаже попередження: ' +
+          'натисніть «Додатково», потім «Перейти на сайт». Відкрити?')) {
+        try {
+          window.localStorage.setItem('vikno-secure', '1');
+        } catch (err) {
+          // Asked again next time
+        }
+        window.location.href = secureAddress();
+      }
+      return;
+    }
     el('text').focus();
     setHint('Натисніть мікрофон на клавіатурі телефона і говоріть — текст надішлеться сам');
+  }
+
+  function secureAddress() {
+    return 'https://' + window.location.hostname + ':' + SECURE_PORT + '/?k=' + encodeURIComponent(token);
+  }
+
+  // A phone that already let the https side through goes straight there: voice works only on it
+  function goSecureIfAllowed() {
+    var wanted = false;
+    try {
+      wanted = window.localStorage.getItem('vikno-secure') === '1';
+    } catch (err) {
+      // Stays on the plain page
+    }
+    if (!wanted || !token || window.location.protocol !== 'http:' || !window.fetch) return;
+    window.fetch('https://' + window.location.hostname + ':' + SECURE_PORT + '/ping', { mode: 'no-cors', cache: 'no-store' })
+      .then(function () { window.location.replace(secureAddress()); })
+      .catch(function () { /* the plain page goes on working */ });
   }
 
   // ---- Remote buttons
 
   var lastTouchTime = 0;
   var repeatTimer = null;
+  var heldKey = null;
 
   function stopRepeat() {
     clearTimeout(repeatTimer);
@@ -231,12 +264,14 @@
 
   function pressKey(button, name) {
     button.className = 'k down';
-    send({ t: 'key', name: name });
+    heldKey = name;
+    // The key stays down on the TV until the finger lifts, like a held button of the remote
+    send({ t: 'key', name: name, down: true });
     if (!REPEATING[name]) return;
     stopRepeat();
     repeatTimer = setTimeout(function () {
       repeatTimer = setInterval(function () {
-        send({ t: 'key', name: name });
+        send({ t: 'key', name: name, down: true });
       }, KEY_REPEAT_MS);
     }, KEY_REPEAT_DELAY_MS);
   }
@@ -244,6 +279,9 @@
   function releaseKey(button) {
     button.className = 'k';
     stopRepeat();
+    if (!heldKey) return;
+    send({ t: 'key', name: heldKey, up: true });
+    heldKey = null;
   }
 
   function bindKey(button) {
@@ -403,6 +441,7 @@
     document.head.appendChild(manifest);
   }
 
+  goSecureIfAllowed();
   if (token) connect();
   else setStatus('Відкрийте цю сторінку через QR-код на телевізорі', false);
 })();

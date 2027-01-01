@@ -37498,6 +37498,90 @@ module.exports = ['zhctrack.net', 'studiodesigner.pro', 'gammarock.com', 'camelb
 
 /***/ },
 
+/***/ 3761
+(module, __unused_webpack_exports, __nccwpck_require__) {
+
+"use strict";
+
+
+// Makes the phone remote's own certificate, so the remote can also be served over https:
+// a phone's browser gives a page the microphone only there. Nobody signs it but the TV
+// itself, so the phone's browser warns once and the person lets it through.
+// Built by hand from Node's own crypto: the TV's old Node.js has nothing that makes certificates.
+var crypto = __nccwpck_require__(6982);
+var VALID_DAYS = 730;
+var DAY_MS = 24 * 60 * 60 * 1000;
+var OID_ECDSA_SHA256 = [0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02];
+var OID_EC_PUBLIC_KEY = [0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01];
+var OID_PRIME256V1 = [0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07];
+var OID_COMMON_NAME = [0x06, 0x03, 0x55, 0x04, 0x03];
+var OID_ALT_NAME = [0x06, 0x03, 0x55, 0x1D, 0x11];
+
+// Node 4.4 has no Buffer.from
+function bytes(data, encoding) {
+  return new Buffer(data, encoding); // eslint-disable-line no-buffer-constructor
+}
+
+// One DER element: tag, length, content
+function der(tag, content) {
+  var body = Buffer.isBuffer(content) ? content : bytes(content);
+  var head;
+  if (body.length < 0x80) head = [tag, body.length];else if (body.length < 0x100) head = [tag, 0x81, body.length];else head = [tag, 0x82, body.length >> 8, body.length & 0xFF];
+  return Buffer.concat([bytes(head), body]);
+}
+function seq() {
+  return der(0x30, Buffer.concat([].slice.call(arguments).map(function (part) {
+    return Buffer.isBuffer(part) ? part : bytes(part);
+  })));
+}
+function bitString(content) {
+  return der(0x03, Buffer.concat([bytes([0]), content]));
+}
+function two(n) {
+  return (n < 10 ? '0' : '') + n;
+}
+function utcTime(ms) {
+  var d = new Date(ms);
+  return der(0x17, bytes(two(d.getUTCFullYear() % 100) + two(d.getUTCMonth() + 1) + two(d.getUTCDate()) + two(d.getUTCHours()) + two(d.getUTCMinutes()) + two(d.getUTCSeconds()) + 'Z', 'ascii'));
+}
+function pem(label, data) {
+  var lines = data.toString('base64').match(/.{1,64}/g).join('\n');
+  return '-----BEGIN ' + label + '-----\n' + lines + '\n-----END ' + label + '-----\n';
+}
+
+// A certificate for the given address of this device in the home network ("192.168.0.5").
+// Gives { key, cert, host, until }: both as PEM text, and the time the certificate ends.
+function make(host) {
+  var pair = crypto.createECDH('prime256v1');
+  pair.generateKeys();
+  var publicKey = pair.getPublicKey();
+  var privateKey = pair.getPrivateKey();
+  if (privateKey.length < 32) privateKey = Buffer.concat([bytes(new Array(32 - privateKey.length + 1).join('\0'), 'ascii'), privateKey]);
+  var keyPem = pem('EC PRIVATE KEY', seq(der(0x02, [1]), der(0x04, privateKey), der(0xA0, bytes(OID_PRIME256V1)), der(0xA1, bitString(publicKey))));
+  var now = Date.now();
+  var until = now + VALID_DAYS * DAY_MS;
+  var serial = crypto.randomBytes(8);
+  serial[0] &= 0x7F; // a serial number is positive
+  serial[0] |= 0x01; // and does not start with a zero byte
+  var name = seq(der(0x31, seq(OID_COMMON_NAME, der(0x0C, bytes('Vikno', 'ascii')))));
+  var address = bytes(host.split('.').map(Number));
+  var extensions = der(0xA3, seq(seq(OID_ALT_NAME, der(0x04, seq(der(0x87, address))))));
+  var body = seq(der(0xA0, der(0x02, [2])), der(0x02, serial), seq(OID_ECDSA_SHA256), name, seq(utcTime(now - DAY_MS), utcTime(until)), name, seq(seq(OID_EC_PUBLIC_KEY, OID_PRIME256V1), bitString(publicKey)), extensions);
+  var signature = crypto.createSign('sha256').update(body).sign(keyPem);
+  return {
+    key: keyPem,
+    cert: pem('CERTIFICATE', seq(body, seq(OID_ECDSA_SHA256), bitString(signature))),
+    host: host,
+    until: until
+  };
+}
+module.exports = {
+  make: make,
+  DAY_MS: DAY_MS
+};
+
+/***/ },
+
 /***/ 9297
 (module) {
 
@@ -37952,12 +38036,15 @@ module.exports = loadModules;
 // someone who saw the TV screen can send. The key is made once and kept: a phone
 // that scanned the code once can keep the page (on its home screen) and connect again.
 var http = __nccwpck_require__(8611);
+var https = __nccwpck_require__(5692);
 var os = __nccwpck_require__(857);
 var crypto = __nccwpck_require__(6982);
 var qrcode = __nccwpck_require__(3993);
 // The TV's old Node.js needs the old WebSocket library (as in index.js)
 var WebSocket = process.version === 'v4.4.3' ? __nccwpck_require__(6279) : __nccwpck_require__(7920);
 var PORT = 8178;
+// The same remote over https: a phone's browser gives a page the microphone only there
+var SECURE_PORT = 8180;
 var MAX_TEXT_BYTES = 4000;
 var ANSWER_WAIT_MS = 5000;
 var HOME_PAGE = (global.__vikno && global.__vikno.pcHost || 'http://127.0.0.1:8177') + '/portal/index.html';
@@ -37977,10 +38064,11 @@ var KEY_CODES = {
   chup: 427,
   chdown: 428
 };
-// Presses a key in the page: down now, up a moment later, like a short press of the remote.
+// Sends a key event to the page, as the TV's own remote does. phase: 'down', 'up', or 'press' (down now, up a moment later).
 // OK on something that nothing handled clicks it, as the real key would.
-var PRESS_KEY = '(function(c){var el=document.activeElement||document.body;' + 'function ev(t){var e=new KeyboardEvent(t,{bubbles:true,cancelable:true});' + 'Object.defineProperty(e,"keyCode",{get:function(){return c}});' + 'Object.defineProperty(e,"which",{get:function(){return c}});el.dispatchEvent(e);return e}' + 'var d=ev("keydown");if(c===13&&!d.defaultPrevented&&el!==document.body&&el.click)el.click();' + 'setTimeout(function(){ev("keyup")},60)})';
+var PRESS_KEY = '(function(c,p){var el=document.activeElement||document.body;' + 'function ev(t){var e=new KeyboardEvent(t,{bubbles:true,cancelable:true});' + 'Object.defineProperty(e,"keyCode",{get:function(){return c}});' + 'Object.defineProperty(e,"which",{get:function(){return c}});el.dispatchEvent(e);return e}' + 'if(p==="up"){ev("keyup");return}' + 'var d=ev("keydown");if(c===13&&!d.defaultPrevented&&el!==document.body&&el.click)el.click();' + 'if(p==="press")setTimeout(function(){ev("keyup")},60)})';
 var store = __nccwpck_require__(4150);
+var certificate = __nccwpck_require__(3761);
 var key = store.getPhoneKey();
 if (!key) {
   key = crypto.randomBytes(8).toString('hex');
@@ -38088,9 +38176,10 @@ function onRemote(socket, raw) {
   }
   if (!msg || !client) return;
   if (msg.t === 'move') run('window.__viknoRemote&&__viknoRemote("move",' + number(msg.dx) + ',' + number(msg.dy) + ')');else if (msg.t === 'tap') run('window.__viknoRemote&&__viknoRemote("tap")');else if (msg.t === 'scroll') run('window.__viknoRemote?__viknoRemote("scroll",0,' + number(msg.dy) + '):window.scrollBy(0,' + number(msg.dy) * 4 + ')');else if (msg.t === 'key') {
+    if (msg.up && (msg.name === 'home' || msg.name === 'zoomin' || msg.name === 'zoomout')) return;
     if (msg.name === 'home') client.Page.navigate({
       url: HOME_PAGE
-    }, quiet);else if (msg.name === 'zoomin' || msg.name === 'zoomout') run('window.__viknoZoom&&__viknoZoom(' + (msg.name === 'zoomin' ? 1 : -1) + ')');else if (KEY_CODES[msg.name]) run(PRESS_KEY + '(' + KEY_CODES[msg.name] + ')');
+    }, quiet);else if (msg.name === 'zoomin' || msg.name === 'zoomout') run('window.__viknoZoom&&__viknoZoom(' + (msg.name === 'zoomin' ? 1 : -1) + ')');else if (KEY_CODES[msg.name]) run(PRESS_KEY + '(' + KEY_CODES[msg.name] + ',"' + (msg.up ? 'up' : msg.down ? 'down' : 'press') + '")');
   } else if (msg.t === 'text' && typeof msg.text === 'string' && msg.text.length <= MAX_TEXT_BYTES) {
     deliver(msg.text, msg.enter ? 'send' : 'type', function (where) {
       try {
@@ -38141,6 +38230,14 @@ function onRequest(req, res) {
       res.writeHead(404);
       res.end();
     });
+  }
+  // The plain page asks this to learn whether the phone already lets the https side through
+  if (req.method === 'GET' && parts[0] === '/ping') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store'
+    });
+    return res.end();
   }
   if (req.method === 'GET' && parts[0] === '/') {
     return readPage().then(function (data) {
@@ -38196,9 +38293,35 @@ function start(getPage, getIcon) {
   server.on('error', function (err) {
     return console.log('Vikno: phone input is off: ' + err.message);
   });
+  listen(server, PORT);
+  try {
+    var secure = https.createServer(ownCertificate(), onRequest);
+    secure.on('error', function (err) {
+      return console.log('Vikno: voice from the phone is off: ' + err.message);
+    });
+    listen(secure, SECURE_PORT);
+  } catch (err) {
+    console.log('Vikno: voice from the phone is off: ' + err.message);
+  }
+}
+
+// The kept certificate, or a new one when there is none, it ends soon, or the address changed
+function ownCertificate() {
+  var host = address() || '127.0.0.1';
+  var cert = store.getPhoneCert();
+  if (!cert || cert.host !== host || cert.until - Date.now() < 30 * certificate.DAY_MS) {
+    cert = certificate.make(host);
+    store.setPhoneCert(cert);
+  }
+  return {
+    key: cert.key,
+    cert: cert.cert
+  };
+}
+function listen(anyServer, port) {
   // The remote (touchpad, buttons, live typing) talks over a WebSocket; the key is checked as it connects.
   var sockets = new WebSocket.Server({
-    server: server,
+    server: anyServer,
     verifyClient: function verifyClient(info) {
       var parts = info.req.url.split('?');
       return parts[0] === '/ws' && ('&' + (parts[1] || '') + '&').indexOf('&k=' + key + '&') !== -1;
@@ -38216,7 +38339,7 @@ function start(getPage, getIcon) {
     } catch (e) {}
   });
   sockets.on('error', quiet);
-  server.listen(PORT, '0.0.0.0');
+  anyServer.listen(port, '0.0.0.0');
 }
 
 // Called when the debugger link to the browser page is up.
@@ -38633,6 +38756,15 @@ function setPhoneKey(key) {
   load().phoneKey = key;
   save();
 }
+
+// The certificate of the phone remote's https side: { key, cert, host, until }
+function getPhoneCert() {
+  return load().phoneCert || null;
+}
+function setPhoneCert(cert) {
+  load().phoneCert = cert;
+  save();
+}
 function getIptv() {
   return load().iptv;
 }
@@ -38660,6 +38792,8 @@ function removeIptv(id) {
 }
 module.exports = {
   getPhoneKey: getPhoneKey,
+  getPhoneCert: getPhoneCert,
+  setPhoneCert: setPhoneCert,
   getBookmarks: getBookmarks,
   toggleBookmark: toggleBookmark,
   removeBookmark: removeBookmark,

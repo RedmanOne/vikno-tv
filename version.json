@@ -1,6 +1,6 @@
 {
  "version": "0.1.0",
- "build": 2612311743,
+ "build": 2701011414,
  "loader": 1,
  "files": [
   {
@@ -30,8 +30,8 @@
   },
   {
    "path": "portal/phone.html",
-   "size": 14200,
-   "sha256": "98690b9e6f0ab4505c73f7705c4c34844f2c6460621174eef09d7204aff9c409"
+   "size": 16550,
+   "sha256": "335392a8faa0ebfd50436eb75bbd43f9bcbfbb7069512d49721bcaf74eaef8f8"
   },
   {
    "path": "portal/player.html",
@@ -40,13 +40,13 @@
   },
   {
    "path": "portal/tizenportal.js",
-   "size": 600819,
-   "sha256": "f00093428794ce6c71dad6d5a29619ffd9dc3fa67fb58a5385e2f8e076e34a7b"
+   "size": 602382,
+   "sha256": "dc9ce71ce44e2f86dc9935fe0718bbc617241b2aea304ffd12b48e49fd488375"
   },
   {
    "path": "service.js",
-   "size": 2235038,
-   "sha256": "ec95207922c40625a5cb3ce8565a99ae918d1802b9c048f5eb3739675ce271d8"
+   "size": 2240585,
+   "sha256": "c359874041f6853ca7c751c6d06be63edfa4cede7c42409fa458c6d962dbe25c"
   }
  ]
 }
