@@ -38665,7 +38665,9 @@ function attach(newClient) {
 
 // Script text that gives a page the current choices.
 function forPage() {
-  return 'window.__viknoSettings=' + JSON.stringify(store.getSettings()) + ';';
+  // Where the service is: on the TV itself, or on a computer while the browser is run from one
+  var host = global.__vikno && global.__vikno.pcHost || 'http://127.0.0.1:8177';
+  return 'window.__viknoHost=' + JSON.stringify(host) + ';window.__viknoSettings=' + JSON.stringify(store.getSettings()) + ';';
 }
 function set(name, value) {
   if (name === 'engine' && typeof value === 'string') store.setSetting('engine', value.slice(0, 20));else if (name === 'ua' && USER_AGENTS.hasOwnProperty(value)) store.setSetting('ua', value);else if (name === 'ninja') store.setSetting('ninja', !!value);else return;
@@ -39410,7 +39412,8 @@ function publish(candidate, info) {
     width: info.width,
     height: info.height,
     seconds: Math.round(info.seconds || 0),
-    live: !!info.live
+    live: !!info.live,
+    bytes: candidate.bytes || 0
   };
   byId[id] = item;
   items.push(item);
@@ -39420,6 +39423,17 @@ function publish(candidate, info) {
   });
   push();
 }
+
+// Where a video comes from, for the list: the server's name and the file's name
+function sourceOf(url) {
+  var parts = /^https?:\/\/([^\/:?#]+)[^?#]*?([^\/?#]*)(?:[?#]|$)/.exec(url || '');
+  if (!parts) return '';
+  var file = parts[2];
+  try {
+    file = decodeURIComponent(file);
+  } catch (e) {}
+  return parts[1].replace(/^www\./, '') + (file ? ' · ' + file.slice(0, 40) : '');
+}
 function publicList() {
   return items.map(function (item) {
     return {
@@ -39427,7 +39441,9 @@ function publicList() {
       label: label(item),
       seconds: item.seconds,
       live: item.live,
-      title: item.title || page.title
+      title: item.title || page.title,
+      source: sourceOf(item.url),
+      megabytes: item.bytes ? Math.round(item.bytes / (1024 * 1024)) : 0
     };
   });
 }

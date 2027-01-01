@@ -1,6 +1,6 @@
 {
  "version": "0.1.0",
- "build": 2701011510,
+ "build": 2701011548,
  "loader": 1,
  "files": [
   {
@@ -20,8 +20,8 @@
   },
   {
    "path": "portal/index.html",
-   "size": 57783,
-   "sha256": "83cec4afceac0f756cd38937d2c30142dfe2ba820ddd72f0d09d54a55271c389"
+   "size": 58486,
+   "sha256": "894ea126f78527044d165066d24ece0e7f298319dca2f403a9294cb2b4b3e737"
   },
   {
    "path": "portal/iptv.html",
@@ -40,13 +40,13 @@
   },
   {
    "path": "portal/tizenportal.js",
-   "size": 601426,
-   "sha256": "c7b8596c571400efbaaf79768a59885e1aad0ac9f28a46274af098c279b8d02f"
+   "size": 604289,
+   "sha256": "5be0934b5b12de5783d2802cbdc72ed7532b9d47866f567ee2b68dcf1b182766"
   },
   {
    "path": "service.js",
-   "size": 2246170,
-   "sha256": "eaa52ae76e78506b6e681c24e6305393e88066c7861e040813a68c22c61075e5"
+   "size": 2246923,
+   "sha256": "3efc1e289ce6d685cff0a5656ea0dda3eaf88f20b02de1c65e153b5f1a4bb04c"
   }
  ]
 }
