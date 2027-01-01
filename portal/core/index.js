@@ -49,7 +49,7 @@ import { configRead, configWrite, configOnChange, configInit, configGet, configS
 import { initPolyfills, hasPolyfill, getLoadedPolyfills } from '../polyfills/index.js';
 import { KEYS } from '../input/keys.js';
 import { initInputHandler, executeColorAction, registerKeyHandler, setBackHandler } from '../input/handler.js';
-import { initPointer, isPointerActive, togglePointer } from '../input/pointer.js';
+import { initPointer, isPointerActive, togglePointer, setTopEdgeHandler } from '../input/pointer.js';
 import { initVideos } from '../ui/videos.js';
 import { initSearchRetry } from '../ui/searchretry.js';
 import { wrapTextInputs, unwrapTextInputs, activateInput, deactivateInput, isIMEActive } from '../input/text-input.js';
@@ -62,7 +62,7 @@ import { initPortal, showPortal, hidePortal, refreshPortal } from '../ui/portal.
 import { initModal } from '../ui/modal.js';
 import { initSiteEditor, showAddSiteEditor, showEditSiteEditor, isSiteEditorOpen } from '../ui/siteeditor.js';
 import { initPreferences, showPreferences, closePreferences, isPreferencesOpen, applyPortalPreferences } from '../ui/preferences.js';
-import { initAddressBar, showAddressBar, hideAddressBar, toggleAddressBar, isAddressBarVisible } from '../ui/addressbar.js';
+import { initAddressBar, showAddressBar, hideAddressBar, toggleAddressBar, isAddressBarVisible, showToolbar } from '../ui/addressbar.js';
 // The phone remote: sets up what the service calls for text, touchpad and keys
 import '../ui/phone.js';
 import { initDiagnostics, log, warn, error } from '../diagnostics/console.js';
@@ -148,7 +148,7 @@ const VERSION = '__VERSION__';
 /**
  * Base URL of the TizenPortal GitHub Pages deployment
  */
-var PORTAL_BASE_URL = 'http://127.0.0.1:8177/portal';
+var PORTAL_BASE_URL = (window.__viknoHost || 'http://127.0.0.1:8177') + '/portal';
 
 /**
  * TizenPortal's own favicon URL — used as a fallback icon for cards
@@ -783,6 +783,10 @@ async function init() {
 
     // Step 5: Initialize pointer/mouse mode
     initPointer();
+    // The cursor pushed against the top of a page that has nowhere to scroll opens the toolbar
+    setTopEdgeHandler(function() {
+      if (!isAddressBarVisible()) showToolbar();
+    });
     if (!state.isPortalPage) initVideos();
     if (!state.isPortalPage) initSearchRetry();
     log('Pointer mode initialized');
@@ -2037,6 +2041,8 @@ function injectOverlayStyles() {
     '.tp-addressbar-url-container.editing .tp-addressbar-url-display { display: none; }',
     '',
     '/* Color hints */',
+    // The row of colour-button hints is not shown: the buttons themselves still work
+    '.tp-site-hints { display: none !important; }',
     '.tp-site-hints {',
     '  position: fixed;',
     '  bottom: 20px;',

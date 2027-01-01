@@ -48,6 +48,7 @@ export function initPortal() {
 
 
   addStarterSites();
+  removeStarterYoutube();
   renderCards();
   focusCard(0);
 
@@ -115,15 +116,89 @@ function renderCards() {
   gridElement.appendChild(createSearchCardElement(0));
 
   // Render each card (shifted by one because of the search tile)
+  if (!cards.length) removingCards = false;
   for (var i = 0; i < cards.length; i++) {
     var card = cards[i];
-    var cardEl = createCardElement(card, i + 1);
+    var cardEl = removingCards ? createRemoveCardElement(card, i + 1) : createCardElement(card, i + 1);
     gridElement.appendChild(cardEl);
+  }
+
+  if (removingCards) {
+    gridElement.appendChild(createActionCardElement(cards.length + 1, '✓', 'Готово', function() {
+      setRemovingCards(false);
+    }));
+    return;
   }
 
   // Add the "+" card
   var addCardEl = createAddCardElement(cards.length + 1);
   gridElement.appendChild(addCardEl);
+  if (cards.length) {
+    gridElement.appendChild(createActionCardElement(cards.length + 2, '✕', 'Прибрати плитку', function() {
+      setRemovingCards(true);
+    }));
+  }
+}
+
+/**
+ * "Remove" mode: every site tile becomes a delete button, as in the bookmarks row
+ */
+var removingCards = false;
+
+function setRemovingCards(on) {
+  removingCards = on;
+  renderCards();
+  // The first site tile when removing, else the tile that started it
+  var target = gridElement.children[on ? 1 : gridElement.children.length - 1];
+  if (target) target.focus();
+}
+
+/**
+ * A tile that does one thing when pressed
+ */
+function createActionCardElement(index, icon, name, action) {
+  var el = document.createElement('div');
+  el.className = 'tp-card tp-card-add';
+  el.setAttribute('tabindex', '0');
+  el.setAttribute('data-index', index);
+  el.setAttribute('data-tp-card', 'single');
+
+  var iconEl = document.createElement('div');
+  iconEl.className = 'tp-card-icon';
+  iconEl.textContent = icon;
+  el.appendChild(iconEl);
+
+  var nameEl = document.createElement('div');
+  nameEl.className = 'tp-card-name';
+  nameEl.textContent = name;
+  el.appendChild(nameEl);
+
+  el.addEventListener('click', action);
+  el.addEventListener('keydown', function(event) {
+    if (event.keyCode === 13 && !event.repeat) {
+      event.preventDefault();
+      action();
+    }
+  });
+  el.addEventListener('focus', function() {
+    focusedIndex = index;
+  });
+  return el;
+}
+
+/**
+ * A site tile in "remove" mode: pressing it deletes the tile
+ */
+function createRemoveCardElement(card, index) {
+  var el = createActionCardElement(index, '✕', card.name || card.url, function() {
+    deleteCard(card.id);
+    renderCards();
+    var next = gridElement.children[Math.min(index, gridElement.children.length - 1)];
+    if (next) next.focus();
+  });
+  el.className = 'tp-card tp-card-add tp-card-remove';
+  el.firstChild.style.color = '#ff6b6b';
+  return el;
 }
 
 /**
@@ -356,10 +431,22 @@ function createTvCardElement() {
  * Sites the home screen starts with, until the person adds their own
  */
 var STARTER_SITES = [
-  { name: 'YouTube', url: 'https://www.youtube.com/tv' },
   { name: 'Вікіпедія', url: 'https://uk.wikipedia.org/' }
 ];
 var STARTER_DONE_KEY = 'vikno-starter-sites';
+
+// YouTube is no longer a starter tile: the one that was added by itself goes (once)
+function removeStarterYoutube() {
+  try {
+    if (localStorage.getItem('vikno-no-youtube-tile')) return;
+    localStorage.setItem('vikno-no-youtube-tile', '1');
+  } catch (err) {
+    return;
+  }
+  getCards().forEach(function(card) {
+    if (card.url === 'https://www.youtube.com/tv') deleteCard(card.id);
+  });
+}
 
 function addStarterSites() {
   try {

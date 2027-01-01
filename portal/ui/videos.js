@@ -7,7 +7,7 @@
  * opens the app's own player.
  */
 
-var PLAYER_URL = 'http://127.0.0.1:8177/portal/player.html';
+var PLAYER_URL = (window.__viknoHost || 'http://127.0.0.1:8177') + '/portal/player.html';
 
 var KEY_UP = 38;
 var KEY_DOWN = 40;
@@ -38,11 +38,13 @@ var CSS = [
   'background:rgba(16,20,30,.97);color:#fff;font:400 24px/1.3 sans-serif;z-index:2147483646;',
   'box-shadow:-8px 0 30px rgba(0,0,0,.6);display:none;box-sizing:border-box;padding:48px 40px;overflow:hidden}',
   '#vikno-videos-panel h2{margin:0 0 28px;font:600 34px/1.2 sans-serif;color:#fff}',
-  '.vikno-video{padding:18px 22px;margin:0 0 14px;border:3px solid transparent;border-radius:14px;',
+  '.vikno-video{padding:26px 28px;margin:0 0 18px;border:4px solid transparent;border-radius:16px;',
   'background:rgba(255,255,255,.07);cursor:pointer}',
   '.vikno-video.selected{border-color:rgb(87,127,255);background:rgba(87,127,255,.22)}',
-  '.vikno-video-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-  '.vikno-video-info{margin-top:6px;font-size:20px;color:rgba(255,255,255,.6)}'
+  '.vikno-video-title{font-size:30px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+  '.vikno-video-info{margin-top:10px;font-size:26px;color:rgba(255,255,255,.85)}',
+  '.vikno-video-source{margin-top:6px;font-size:21px;color:rgba(255,255,255,.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+  '#vikno-videos-list{position:absolute;left:40px;right:40px;top:130px;bottom:30px;overflow-y:auto}'
 ].join('');
 
 function formatTime(seconds) {
@@ -73,6 +75,7 @@ function build() {
   heading.textContent = 'Знайдені відео';
   panelEl.appendChild(heading);
   listEl = document.createElement('div');
+  listEl.id = 'vikno-videos-list';
   panelEl.appendChild(listEl);
 
   document.body.appendChild(tabEl);
@@ -92,6 +95,9 @@ function render() {
   for (var i = 0; i < videos.length; i++) {
     listEl.appendChild(createRow(videos[i], i));
   }
+  // A long list scrolls with the chosen row
+  var chosen = listEl.children[selected];
+  if (chosen && isOpen && chosen.scrollIntoView) chosen.scrollIntoView(false);
 }
 
 function createRow(video, index) {
@@ -105,8 +111,16 @@ function createRow(video, index) {
 
   var info = document.createElement('div');
   info.className = 'vikno-video-info';
-  info.textContent = video.label + (video.seconds && !video.live ? ' · ' + formatTime(video.seconds) : '');
+  info.textContent = video.label + (video.seconds && !video.live ? ' · ' + formatTime(video.seconds) : '') +
+    (video.megabytes ? ' · ' + video.megabytes + ' МБ' : '');
   row.appendChild(info);
+
+  if (video.source) {
+    var source = document.createElement('div');
+    source.className = 'vikno-video-source';
+    source.textContent = video.source;
+    row.appendChild(source);
+  }
 
   row.addEventListener('click', function(event) {
     event.preventDefault();

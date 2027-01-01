@@ -125,11 +125,40 @@ function onActivate(element, action) {
   });
 }
 
+/**
+ * The site's own icon, taken from the site itself; its first letter shows until the icon loads, or if there is none
+ */
+function createSiteIcon(url) {
+  var box = document.createElement('div');
+  box.className = 'tp-site-icon';
+  var host = hostOf(url).replace(/^www\./, '');
+  box.textContent = host.charAt(0);
+
+  var origin = /^https?:\/\/[^\/]+/.exec(url);
+  if (origin) {
+    var img = document.createElement('img');
+    img.alt = '';
+    img.style.display = 'none';
+    img.onload = function() {
+      img.style.display = 'block';
+    };
+    img.onerror = function() {
+      if (img.parentNode) img.parentNode.removeChild(img);
+    };
+    img.src = origin[0] + '/favicon.ico';
+    box.appendChild(img);
+  }
+  return box;
+}
+
 function createItem(item) {
   var el = document.createElement('div');
   el.className = 'tp-history-item';
   el.setAttribute('tabindex', '0');
   el.setAttribute('data-tp-card', 'single');
+
+  el.className += ' tp-with-icon';
+  el.appendChild(createSiteIcon(item.url));
 
   var titleEl = document.createElement('div');
   titleEl.className = 'tp-history-title';

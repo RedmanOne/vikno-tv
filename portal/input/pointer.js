@@ -268,6 +268,8 @@ export function setPointerPosition(x, y) {
 export function movePointerBy(dx, dy) {
   if (!isActive) enablePointer();
   noteInput();
+  if (dy < 0 && posY + dy < 0) pushAtTop(-(posY + dy), TOP_PUSH_PX);
+  else if (dy > 0) topPush = 0;
   setPointerPosition(posX + dx, posY + dy);
   dispatchMouse(document.elementFromPoint(posX, posY), 'mousemove');
 
@@ -515,9 +517,56 @@ function tick() {
     if (scrollX || scrollY) scrollUnderPointer(scrollX, scrollY);
   }
 
+  if (dirY < 0 && posY <= 0) pushAtTop(frames * FRAME_MS, TOP_PUSH_MS);
+  else if (dirY >= 0) topPush = 0;
+
   render();
   leaveTextField();
   rafId = requestAnimationFrame(tick);
+}
+
+/** Pushing the cursor against the top of a page that cannot scroll up calls this (opens the toolbar). */
+var topEdgeHandler = null;
+/** How long an arrow, or how far a touchpad, must push against the top before that (ms, px). */
+var TOP_PUSH_MS = 350;
+var TOP_PUSH_PX = 120;
+var topPush = 0;
+
+/**
+ * @param {Function|null} handler
+ */
+export function setTopEdgeHandler(handler) {
+  topEdgeHandler = handler;
+}
+
+/**
+ * Is there anything above to scroll to: in the page, or in a scrolling block under the cursor?
+ */
+function canScrollUp() {
+  if ((window.pageYOffset || document.documentElement.scrollTop || 0) > 0) return true;
+  var element = document.elementFromPoint(posX, posY);
+  while (element && element !== document.body && element !== document.documentElement) {
+    if (canScroll(element, 0, -1)) return true;
+    element = element.parentElement;
+  }
+  return false;
+}
+
+/**
+ * The cursor is pushed against the top edge: count it, and open the toolbar when it has been enough
+ * @param {number} amount - milliseconds of a held arrow, or pixels of a touchpad
+ * @param {number} needed
+ */
+function pushAtTop(amount, needed) {
+  if (!topEdgeHandler || isPressed || canScrollUp()) {
+    topPush = 0;
+    return;
+  }
+  topPush += amount;
+  if (topPush < needed) return;
+  topPush = 0;
+  stopMoving();
+  topEdgeHandler();
 }
 
 /**

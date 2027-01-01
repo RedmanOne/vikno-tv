@@ -38,7 +38,9 @@ function attach(newClient) {
 
 // Script text that gives a page the current choices.
 function forPage() {
-    return 'window.__viknoSettings=' + JSON.stringify(store.getSettings()) + ';';
+    // Where the service is: on the TV itself, or on a computer while the browser is run from one
+    const host = (global.__vikno && global.__vikno.pcHost) || 'http://127.0.0.1:8177';
+    return 'window.__viknoHost=' + JSON.stringify(host) + ';window.__viknoSettings=' + JSON.stringify(store.getSettings()) + ';';
 }
 
 function set(name, value) {

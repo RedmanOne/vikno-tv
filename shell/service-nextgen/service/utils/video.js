@@ -204,7 +204,8 @@ function publish(candidate, info) {
     const item = {
         id: id, url: candidate.url, type: candidate.type, headers: candidate.headers,
         pageUrl: page.url, title: page.title,
-        width: info.width, height: info.height, seconds: Math.round(info.seconds || 0), live: !!info.live
+        width: info.width, height: info.height, seconds: Math.round(info.seconds || 0), live: !!info.live,
+        bytes: candidate.bytes || 0
     };
     byId[id] = item;
     items.push(item);
@@ -213,9 +214,21 @@ function publish(candidate, info) {
     push();
 }
 
+// Where a video comes from, for the list: the server's name and the file's name
+function sourceOf(url) {
+    const parts = /^https?:\/\/([^\/:?#]+)[^?#]*?([^\/?#]*)(?:[?#]|$)/.exec(url || '');
+    if (!parts) return '';
+    let file = parts[2];
+    try {
+        file = decodeURIComponent(file);
+    } catch (e) { }
+    return parts[1].replace(/^www\./, '') + (file ? ' · ' + file.slice(0, 40) : '');
+}
+
 function publicList() {
     return items.map(item => ({
-        id: item.id, label: label(item), seconds: item.seconds, live: item.live, title: item.title || page.title
+        id: item.id, label: label(item), seconds: item.seconds, live: item.live, title: item.title || page.title,
+        source: sourceOf(item.url), megabytes: item.bytes ? Math.round(item.bytes / (1024 * 1024)) : 0
     }));
 }
 

@@ -286,6 +286,12 @@
       text-overflow: ellipsis;
     }
 
+    /* A site's own icon at the left of a history or bookmark item; its first letter until (or unless) the icon loads */
+    .tp-history-item.tp-with-icon { position: relative; padding-left: 76px; }
+    .tp-site-icon { position: absolute; left: 16px; top: 24px; width: 44px; height: 44px; border-radius: 10px; overflow: hidden;
+      background: #2c3550; color: #fff; font-size: 24px; line-height: 44px; text-align: center; text-transform: uppercase; }
+    .tp-site-icon img { position: absolute; left: 0; top: 0; width: 44px; height: 44px; background: #fff; }
+
     .tp-history-title {
       font-size: 20px;
       color: #ffffff;
@@ -771,6 +777,8 @@
     }
     
     /* Color button hints */
+    /* The row of colour-button hints is not shown: the buttons themselves still work */
+    #tp-hints { display: none !important; }
     #tp-hints {
       position: fixed;
       bottom: 20px;
