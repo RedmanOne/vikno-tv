@@ -202,6 +202,16 @@ function createBookmarkItem(item) {
  */
 var removingBookmarks = false;
 
+/** Opens the browser's settings; they are the last item of the bookmarks row. */
+var openSettingsFn = null;
+
+function appendSettingsItem(row) {
+  if (!openSettingsFn) return;
+  var el = createActionItem('⚙ Налаштування Vikno', openSettingsFn);
+  el.id = 'tp-bookmarks-settings';
+  row.appendChild(el);
+}
+
 function renderBookmarks(focusFirst) {
   var section = document.getElementById('tp-bookmarks');
   var row = document.getElementById('tp-bookmarks-row');
@@ -211,7 +221,8 @@ function renderBookmarks(focusFirst) {
     row.innerHTML = '';
     if (!Array.isArray(items) || !items.length) {
       removingBookmarks = false;
-      section.style.display = 'none';
+      appendSettingsItem(row);
+      section.style.display = row.firstChild ? 'block' : 'none';
       if (focusFirst) {
         var card = document.querySelector('#tp-grid .tp-card');
         if (card) card.focus();
@@ -236,6 +247,7 @@ function renderBookmarks(focusFirst) {
       removingBookmarks = !removingBookmarks;
       renderBookmarks(true);
     }));
+    if (!removingBookmarks) appendSettingsItem(row);
     section.style.display = 'block';
     if (focusFirst && row.firstChild) row.firstChild.focus();
   });
@@ -267,7 +279,8 @@ function renderHistory() {
  * Fill the home screen's history row and add newly bookmarked pages
  * @param {Function} onBookmarksAdded - redraws the tiles
  */
-export function initHistory(onBookmarksAdded) {
+export function initHistory(onBookmarksAdded, openSettings) {
+  openSettingsFn = openSettings || null;
   importNewBookmarks(onBookmarksAdded);
   renderBookmarks(false);
   renderHistory();

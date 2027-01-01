@@ -46,14 +46,13 @@ export function initPortal() {
   // Apply portal preferences (theme, background)
   applyPortalPreferences();
 
-  setupHeaderLogoShortcut();
 
   addStarterSites();
   renderCards();
   focusCard(0);
 
   // Recent pages, and bookmarks made while on a site
-  initHistory(refreshPortal);
+  initHistory(refreshPortal, showPreferences);
   // The search engine has its own tile now: the Google tile the home screen used to start with goes
   try {
     if (!localStorage.getItem('vikno-engine-tile')) {
@@ -114,17 +113,16 @@ function renderCards() {
 
   // Search tile always comes first
   gridElement.appendChild(createSearchCardElement(0));
-  gridElement.appendChild(createTvCardElement());
 
   // Render each card (shifted by one because of the search tile)
   for (var i = 0; i < cards.length; i++) {
     var card = cards[i];
-    var cardEl = createCardElement(card, i + 2);
+    var cardEl = createCardElement(card, i + 1);
     gridElement.appendChild(cardEl);
   }
 
   // Add the "+" card
-  var addCardEl = createAddCardElement(cards.length + 2);
+  var addCardEl = createAddCardElement(cards.length + 1);
   gridElement.appendChild(addCardEl);
 }
 

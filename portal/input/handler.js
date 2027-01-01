@@ -301,19 +301,14 @@ function handleKeyDown(event) {
     }
 
     var isOnPortal = window.TizenPortal && window.TizenPortal.isPortalPage;
-    // On the home screen with nothing open over it, Back opens the toolbar, as on a site.
-    // Back again, with the toolbar open, asks whether to leave the app.
+    // On the home screen Back is the TV's own Back (it leaves the app); it only closes the
+    // toolbar first when that is open
     var typing = document.activeElement && document.activeElement.id === 'tp-addressbar-url';
     if (isOnPortal && !event.repeat && !isSiteEditorOpen() && !isPreferencesOpen() &&
-        !isModalOpen() && !isFullHistoryOpen() && !isIMEActive() && !typing) {
+        !isModalOpen() && !isFullHistoryOpen() && !isIMEActive() && !typing && isAddressBarVisible()) {
       event.preventDefault();
       event.stopPropagation();
-      if (!isAddressBarVisible()) {
-        showToolbar();
-      } else {
-        hideAddressBar();
-        confirmExit();
-      }
+      hideAddressBar();
       return;
     }
     if (!isOnPortal) {
