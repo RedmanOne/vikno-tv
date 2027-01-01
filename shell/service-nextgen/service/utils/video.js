@@ -163,23 +163,60 @@ function getText(url, headers) {
 }
 
 // What a playlist says about itself. Exported for tests.
+const MAX_HEIGHT = 1080;   // this TV shows nothing above it
+
+// One quality out of a playlist that offers several: the best one up to 1080p (as BrowseHere picks),
+// else the smallest. Returns { width, height, uri, line } or null when there is no picture at all.
+function chooseVariant(lines) {
+    let best = null;
+    for (let i = 0; i < lines.length; i++) {
+        if (lines[i].indexOf('#EXT-X-STREAM-INF') !== 0) continue;
+        const size = /RESOLUTION=(\d+)x(\d+)/i.exec(lines[i]);
+        const codecs = /CODECS="([^"]*)"/i.exec(lines[i]);
+        if (!size && codecs && !/avc|hvc|hev|vp0?9|av01/i.test(codecs[1])) continue; // sound only
+        const rate = /[:,]BANDWIDTH=(\d+)/i.exec(lines[i]);
+        let uri = '';
+        for (let j = i + 1; j < lines.length; j++) {
+            if (lines[j] && lines[j].charAt(0) !== '#') { uri = lines[j].trim(); break; }
+        }
+        const variant = { width: size ? +size[1] : 0, height: size ? +size[2] : 0, rate: rate ? +rate[1] : 0, uri: uri, line: i };
+        if (!best) { best = variant; continue; }
+        const fits = variant.height <= MAX_HEIGHT, bestFits = best.height <= MAX_HEIGHT;
+        const bigger = variant.height > best.height || (variant.height === best.height && variant.rate > best.rate);
+        if (fits && bestFits ? bigger : (fits && !bestFits) || (!fits && !bestFits && !bigger)) best = variant;
+    }
+    return best;
+}
+
+// The same playlist with one quality left in it. The TV's own switching between qualities makes
+// the sound swell and fade, so the player is given nothing to switch between. Sound and subtitle
+// tracks of the playlist stay; every address becomes a full one, since the text is served from here.
+function pinMaster(text, baseUrl) {
+    const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/);
+    const best = chooseVariant(lines);
+    if (!best || !best.uri) return null;
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (line.indexOf('#EXT-X-I-FRAME-STREAM-INF') === 0) continue;
+        if (line.indexOf('#EXT-X-STREAM-INF') === 0) {
+            // Skip the entry together with its address, unless it is the chosen one
+            let j = i + 1;
+            while (j < lines.length && (!lines[j] || lines[j].charAt(0) === '#')) j++;
+            if (i === best.line) out.push(line, urlLib.resolve(baseUrl, best.uri));
+            i = j;
+            continue;
+        }
+        out.push(line.charAt(0) === '#' ? line.replace(/URI="([^"]+)"/g, (all, uri) => 'URI="' + urlLib.resolve(baseUrl, uri) + '"') : line);
+    }
+    return out.join('\n');
+}
+
 function readHls(text) {
     if (text.replace(/^\uFEFF/, '').trim().indexOf('#EXTM3U') !== 0) return null;
     const lines = text.split(/\r?\n/);
     if (text.indexOf('#EXT-X-STREAM-INF') !== -1) {
-        let best = null;
-        for (let i = 0; i < lines.length; i++) {
-            if (lines[i].indexOf('#EXT-X-STREAM-INF') !== 0) continue;
-            const size = /RESOLUTION=(\d+)x(\d+)/i.exec(lines[i]);
-            const codecs = /CODECS="([^"]*)"/i.exec(lines[i]);
-            if (!size && codecs && !/avc|hvc|hev|vp0?9|av01/i.test(codecs[1])) continue; // sound only
-            let uri = '';
-            for (let j = i + 1; j < lines.length; j++) {
-                if (lines[j] && lines[j].charAt(0) !== '#') { uri = lines[j].trim(); break; }
-            }
-            const variant = { width: size ? +size[1] : 0, height: size ? +size[2] : 0, uri: uri };
-            if (!best || variant.height > best.height) best = variant;
-        }
+        const best = chooseVariant(lines);
         return best ? { master: true, width: best.width, height: best.height, variant: best.uri } : null;
     }
     let seconds = 0, segments = 0, soundOnly = true;
@@ -216,7 +253,7 @@ function probe(candidate) {
                 if (!info.live && info.seconds < MIN_SECONDS) return null;
                 return { width: 0, height: 0, seconds: info.seconds, live: info.live };
             }
-            const result = { width: info.width, height: info.height, seconds: 0, live: false };
+            const result = { width: info.width, height: info.height, seconds: 0, live: false, master: true };
             if (!info.variant) return result;
             return getText(urlLib.resolve(candidate.url, info.variant), candidate.headers).then(inner => {
                 const media = readHls(inner);
@@ -259,7 +296,7 @@ function publish(candidate, info) {
         id: id, url: candidate.url, type: candidate.type, headers: candidate.headers,
         pageUrl: page.url, title: page.title,
         width: info.width, height: info.height, seconds: Math.round(info.seconds || 0), live: !!info.live,
-        bytes: candidate.bytes || 0
+        bytes: candidate.bytes || 0, master: !!info.master
     };
     byId[id] = item;
     items.push(item);
@@ -383,6 +420,7 @@ function info(id) {
     return {
         id: item.id, type: item.type, label: label(item), title: item.title || '', pageUrl: item.pageUrl,
         seconds: item.seconds, live: item.live, direct: item.url, relayed: '/relay?id=' + item.id,
+        pinned: item.master ? '/relay?id=' + item.id + '&pin=1' : '',
         others: siblings(id), subtitles: subtitlesFor(item), list: item.list || '', channel: item.channel, channels: item.channels || 0
     };
 }
@@ -394,6 +432,21 @@ function rewritePlaylist(text, baseUrl, id) {
         if (line.charAt(0) === '#') return line.replace(/URI="([^"]+)"/g, (all, uri) => 'URI="' + through(uri) + '"');
         return through(line.trim());
     }).join('\n');
+}
+
+// Answers /relay?id=..&pin=1: the video's playlist with one quality in it (see pinMaster).
+function relayPinned(item, res) {
+    fetch(item.url, { headers: Object.assign({}, item.headers), timeout: 15000 }).then(upstream => {
+        return upstream.text().then(text => {
+            const pinned = pinMaster(text, upstream.url || item.url);
+            if (!pinned) return res.status(404).send('Not found');
+            res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.send(pinned);
+        });
+    }).catch(err => {
+        if (!res.headersSent) res.status(502).send('Relay failed: ' + err.message);
+    });
 }
 
 // Answers /relay?id=..&sub=N: a subtitle file of the video's page, as WebVTT.
@@ -416,6 +469,7 @@ function relay(req, res) {
     const query = urlLib.parse(req.url, true).query;
     const item = byId[query.id];
     if (item && query.sub !== undefined) return relaySubtitle(item, query.sub, res);
+    if (item && query.pin) return relayPinned(item, res);
     const target = query.u || (item && item.url);
     if (!item || !/^https?:\/\//i.test(target || '')) return res.status(404).send('Not found');
 
@@ -443,4 +497,4 @@ function relay(req, res) {
     });
 }
 
-module.exports = { register, attach, info, relay, typeFromUrl, readHls, readDash, rewritePlaylist, publicList, toVtt, languageFromUrl };
+module.exports = { register, attach, info, relay, typeFromUrl, readHls, readDash, rewritePlaylist, publicList, toVtt, languageFromUrl, pinMaster };

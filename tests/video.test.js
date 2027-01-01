@@ -106,3 +106,19 @@ assert.equal(video.languageFromUrl('https://a.example/subs/film.uk.vtt?x=1'), 'Ð
 assert.equal(video.languageFromUrl('https://a.example/subs/eng/film.srt'), 'English');
 assert.equal(video.languageFromUrl('https://a.example/subs/film.vtt'), '');
 console.log('subtitles: all checks passed');
+
+// A playlist with several qualities is cut down to one: the best up to 1080p, sound tracks kept
+{
+  const master = ['#EXTM3U',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="uk",URI="audio/uk.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,AUDIO="a"', 'v/360.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=3840x2160,AUDIO="a"', 'v/2160.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,AUDIO="a"', 'v/1080.m3u8',
+    '#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=100,URI="v/i.m3u8"'].join('\n');
+  assert.equal(video.pinMaster(master, 'https://a.example/film/master.m3u8'), ['#EXTM3U',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="uk",URI="https://a.example/film/audio/uk.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,AUDIO="a"', 'https://a.example/film/v/1080.m3u8'].join('\n'));
+  assert.equal(video.readHls(master).height, 1080);
+  assert.equal(video.pinMaster('#EXTM3U\n#EXTINF:5,\na.ts', 'https://a.example/x.m3u8'), null);
+  console.log('one quality: all checks passed');
+}
