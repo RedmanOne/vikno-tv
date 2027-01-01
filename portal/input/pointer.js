@@ -74,12 +74,21 @@ var hideTimer = null;
 var scrollTarget = null;
 var scrollTargetTime = 0;
 
+// Asking the browser for the window's size makes it lay the page out again, which is slow on a
+// heavy page; the size is asked once and again only when the window says it changed.
+var viewportSize = null;
+
 function getViewport() {
-  return {
-    width: window.innerWidth || document.documentElement.clientWidth || 1920,
-    height: window.innerHeight || document.documentElement.clientHeight || 1080
-  };
+  if (!viewportSize) {
+    viewportSize = {
+      width: window.innerWidth || document.documentElement.clientWidth || 1920,
+      height: window.innerHeight || document.documentElement.clientHeight || 1080
+    };
+  }
+  return viewportSize;
 }
+
+window.addEventListener('resize', function() { viewportSize = null; });
 
 function isPortalPage() {
   return !!document.getElementById('tp-shell');
@@ -504,9 +513,9 @@ function tick() {
   posX = clamp(posX + velX * frames, 0, view.width - 1);
   posY = clamp(posY + velY * frames, 0, view.height - 1);
 
-  if (isPressed) {
-    if (posX !== oldX || posY !== oldY) sendMove();
-  } else {
+  // The page hears about the move too: menus open under the cursor, players show their buttons
+  if (posX !== oldX || posY !== oldY) sendMove();
+  if (!isPressed) {
     var edge = Math.floor(view.width / EDGE_DIVISOR);
     var scrollX = 0;
     var scrollY = 0;
@@ -632,7 +641,7 @@ var lastMoveSent = 0;
  */
 function sendMouse(type) {
   try {
-    console.log('__vikno__:' + JSON.stringify({ action: 'mouse', type: type, x: Math.round(posX), y: Math.round(posY), held: isPressed }));
+    console.log('__vikno__:' + JSON.stringify({ action: 'mouse', type: type, x: Math.round(posX), y: Math.round(posY), held: isPressed, at: Date.now() }));
   } catch (err) {
     // No service to hear it
   }

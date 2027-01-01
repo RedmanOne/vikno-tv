@@ -98,3 +98,11 @@ function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
   console.log('video: all checks passed');
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
+
+// Subtitles: SubRip becomes WebVTT, the language is read from the address
+assert.equal(video.toVtt('1\r\n00:00:01,500 --> 00:00:02,000\r\nHi\r\n'), 'WEBVTT\n\n1\n00:00:01.500 --> 00:00:02.000\nHi\n');
+assert.equal(video.toVtt('WEBVTT\n\n00:01.000 --> 00:02.000\nHi'), 'WEBVTT\n\n00:01.000 --> 00:02.000\nHi');
+assert.equal(video.languageFromUrl('https://a.example/subs/film.uk.vtt?x=1'), 'Українська');
+assert.equal(video.languageFromUrl('https://a.example/subs/eng/film.srt'), 'English');
+assert.equal(video.languageFromUrl('https://a.example/subs/film.vtt'), '');
+console.log('subtitles: all checks passed');

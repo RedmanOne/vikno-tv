@@ -6,13 +6,17 @@
 <title>Vikno</title>
 <style>
   /* The app's own video player. Layout and behaviour follow the BrowseHere
-     TV browser: title on top, time bar and round buttons at the bottom. */
+     TV browser: title on top, time bar and round buttons at the bottom,
+     lists (videos, speed, subtitles) in a panel at the right. */
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; background: #000; overflow: hidden; font-family: sans-serif; color: #fff; }
   video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; }
+  video::cue { font-size: 44px; color: #fff; background: rgba(0, 0, 0, 0.65); }
 
   #controls { position: absolute; left: 0; top: 0; right: 0; bottom: 0; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
   #controls.shown { opacity: 1; }
+  /* Only the shown controls take the cursor's presses */
+  #controls.shown #bottom { pointer-events: auto; }
   #top { position: absolute; left: 0; top: 0; right: 0; height: 240px; padding: 80px 80px 0;
          background: linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0)); }
   #title { font-size: 38px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -23,20 +27,40 @@
             background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.6) 55%); }
 
   #timeline { display: flex; align-items: center; font-size: 28px; }
-  #bar { flex: 1; height: 8px; margin: 0 28px; border-radius: 4px; background: rgba(255, 255, 255, 0.3); position: relative; }
-  #bar.focused { height: 14px; box-shadow: 0 0 0 3px #fff; }
+  /* The bar is thin, so the part that takes a press is much taller than what is drawn */
+  #bar { flex: 1; height: 56px; margin: 0 28px; position: relative; }
+  #track { position: absolute; left: 0; right: 0; top: 24px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.3); }
+  #bar.focused #track { top: 21px; height: 14px; box-shadow: 0 0 0 3px #fff; }
   #played { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 4px; background: #4560e6; }
   #knob { position: absolute; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%;
           background: #fff; left: 0; display: none; }
   #bar.focused #knob { display: block; }
 
-  #buttons { margin-top: 46px; height: 80px; position: relative; text-align: center; }
+  #buttons { margin-top: 22px; height: 80px; position: relative; text-align: center; }
   .button { display: inline-block; width: 80px; height: 80px; margin: 0 22px; border-radius: 50%; line-height: 80px;
-            font-size: 26px; background: rgba(255, 255, 255, 0.16); vertical-align: top; }
+            font-size: 26px; background: rgba(255, 255, 255, 0.16); vertical-align: top; white-space: nowrap; }
   .button.focused { background: #fff; color: #000; }
   .button.off { opacity: 0.35; }
-  #speed, #quality { position: absolute; right: 0; top: 0; width: auto; min-width: 130px; padding: 0 26px; border-radius: 40px; margin: 0; }
-  #quality { right: 160px; display: none; }
+  #star { position: absolute; left: 0; top: 0; margin: 0; font-size: 36px; display: none; }
+  #side { position: absolute; right: 0; top: 0; }
+  #side .button { width: auto; min-width: 110px; padding: 0 26px; border-radius: 40px; margin: 0 0 0 24px; display: none; }
+  #side #speed { display: inline-block; }
+
+  #panel { position: absolute; right: 16px; top: 16px; bottom: 16px; width: 614px; padding: 56px 32px 24px; border-radius: 18px;
+           background: rgba(16, 18, 24, 0.94); display: none; }
+  #panel-title { font-size: 46px; margin: 0 0 30px 12px; }
+  #panel-rows { position: absolute; left: 32px; right: 32px; top: 150px; bottom: 24px; overflow: hidden; }
+  .row { position: relative; padding: 24px 70px 24px 24px; margin-bottom: 12px; border-radius: 14px;
+         background: rgba(255, 255, 255, 0.08); border: 4px solid transparent; }
+  .row.focused { border-color: #fff; background: rgba(255, 255, 255, 0.2); }
+  .row-text { font-size: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-more { font-size: 22px; margin-top: 8px; color: rgba(255, 255, 255, 0.65); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-check { position: absolute; right: 22px; top: 50%; margin-top: -20px; font-size: 34px; line-height: 40px; display: none; }
+  .row.checked .row-check { display: block; }
+
+  #cursor { position: absolute; left: 0; top: 0; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%;
+            background: rgba(255, 255, 255, 0.9); border: 3px solid rgba(0, 0, 0, 0.7); box-shadow: 0 0 8px rgba(0, 0, 0, 0.6);
+            pointer-events: none; display: none; z-index: 10; }
 
   #spinner { position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; margin: -48px 0 0 -48px;
              border: 8px solid rgba(255, 255, 255, 0.25); border-top-color: #fff; border-radius: 50%;
@@ -61,18 +85,27 @@
   <div id="bottom">
     <div id="timeline">
       <span id="now">0:00</span>
-      <div id="bar"><div id="played"></div><div id="knob"></div></div>
+      <div id="bar"><div id="track"><div id="played"></div><div id="knob"></div></div></div>
       <span id="total">0:00</span>
     </div>
     <div id="buttons">
+      <div class="button" id="star">☆</div>
       <div class="button" id="rewind">−5</div>
       <div class="button" id="play">▶</div>
       <div class="button" id="forward">+15</div>
-      <div class="button" id="quality"></div>
-      <div class="button" id="speed">1×</div>
+      <div id="side">
+        <div class="button" id="list"></div>
+        <div class="button" id="speed">1×</div>
+        <div class="button" id="subs">Субтитри</div>
+      </div>
     </div>
   </div>
 </div>
+<div id="panel">
+  <div id="panel-title"></div>
+  <div id="panel-rows"></div>
+</div>
+<div id="cursor"></div>
 <script>
 (function () {
   'use strict';
@@ -89,6 +122,8 @@
   var SAVE_EVERY_MS = 5000;
   var RESUME_KEY = 'vikno-resume';
   var MAX_RESUME_ENTRIES = 100;
+  var TOUCHPAD_SCALE = 4.8;          // phone touchpad units to screen pixels (the same reach as on sites)
+  var PANEL_SCROLL_SCALE = 4;
 
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 10009, ESC: 27,
               PLAY: 415, PAUSE: 19, PLAY_PAUSE: 10252, STOP: 413, FORWARD: 417, REWIND: 412,
@@ -97,7 +132,8 @@
   var video = document.getElementById('video');
   var controls = document.getElementById('controls');
   var bar = document.getElementById('bar');
-  var buttonIds = ['rewind', 'play', 'forward', 'speed'];   // 'quality' joins when the page had several videos
+  var cursor = document.getElementById('cursor');
+  var ALL_BUTTONS = ['star', 'rewind', 'play', 'forward', 'list', 'speed', 'subs'];
 
   var info = null;
   var sources = [];        // addresses to try, in order
@@ -111,6 +147,10 @@
   var scrubTimer = null;
   var speedIndex = 1;
   var noteTimer = null;
+  var panel = null;        // the open list: { rows: [{ text, more, checked, choose }], index }
+  var cursorX = 960;
+  var cursorY = 540;
+  var cursorShown = false;
 
   function el(id) { return document.getElementById(id); }
 
@@ -131,6 +171,8 @@
     clearTimeout(noteTimer);
     noteTimer = setTimeout(function () { box.style.display = 'none'; }, 2500);
   }
+  // The app answers through this (for example after the bookmark button)
+  window.__viknoNote = note;
 
   function showMessage(text, hint) {
     el('spinner').style.display = 'none';
@@ -142,6 +184,20 @@
       box.appendChild(small);
     }
     box.style.display = 'block';
+  }
+
+  // Choices kept while the app is open, separately for every site (as BrowseHere does with speed)
+  function siteKey(name) {
+    var host = /^https?:\/\/([^\/:?#]+)/.exec((info && (info.pageUrl || info.direct)) || '');
+    return 'vikno-' + name + ':' + (host ? host[1] : '');
+  }
+
+  function remember(name, value) {
+    try { sessionStorage.setItem(siteKey(name), value); } catch (err) { /* only a convenience */ }
+  }
+
+  function remembered(name) {
+    try { return sessionStorage.getItem(siteKey(name)); } catch (err) { return null; }
   }
 
   // ---- Loading ----
@@ -195,10 +251,15 @@
       if (info.live) el('badge').className = 'live';
       if (info.channels) el('badge').textContent = 'Канал ' + (info.channel + 1) + ' з ' + info.channels;
       if (info.others && info.others.length > 1) {
-        el('quality').style.display = 'inline-block';
-        el('quality').textContent = info.label;
-        buttonIds = ['rewind', 'play', 'forward', 'quality', 'speed'];
+        el('list').style.display = 'inline-block';
+        el('list').textContent = info.label;
       }
+      if (info.pageUrl) el('star').style.display = 'inline-block';
+
+      var saved = SPEEDS.indexOf(parseFloat(remembered('speed')));
+      if (saved !== -1 && !info.live) speedIndex = saved;
+      addSubtitles(info.subtitles || []);
+
       // Straight from the site first; if it refuses, through the app, which
       // repeats the headers the site itself used.
       sources = [info.direct, info.relayed];
@@ -252,7 +313,57 @@
     }
   }
 
+  // ---- Subtitles ----
+
+  function addSubtitles(list) {
+    for (var i = 0; i < list.length; i++) {
+      var track = document.createElement('track');
+      track.kind = 'subtitles';
+      track.label = list[i].label;
+      track.src = list[i].src;
+      video.appendChild(track);
+    }
+    refreshSubtitles();
+  }
+
+  function subtitleTracks() {
+    var out = [];
+    var tracks = video.textTracks || [];
+    for (var i = 0; i < tracks.length; i++) {
+      if (tracks[i].kind === 'subtitles' || tracks[i].kind === 'captions') out.push(tracks[i]);
+    }
+    return out;
+  }
+
+  function trackName(track, index) {
+    return track.label || track.language || 'Субтитри ' + (index + 1);
+  }
+
+  function chooseSubtitles(name) {
+    var tracks = subtitleTracks();
+    for (var i = 0; i < tracks.length; i++) {
+      tracks[i].mode = trackName(tracks[i], i) === name ? 'showing' : 'disabled';
+    }
+    remember('subs', name || '');
+  }
+
+  // Shows the button when there is something to choose, and turns on what was chosen on this site before
+  function refreshSubtitles() {
+    var tracks = subtitleTracks();
+    el('subs').style.display = tracks.length ? 'inline-block' : 'none';
+    var wanted = remembered('subs');
+    for (var i = 0; i < tracks.length; i++) {
+      var on = !!wanted && trackName(tracks[i], i) === wanted;
+      if (on !== (tracks[i].mode === 'showing')) tracks[i].mode = on ? 'showing' : 'disabled';
+    }
+    if (isShown) render();
+  }
+
   // ---- Controls ----
+
+  function buttonIds() {
+    return ALL_BUTTONS.filter(function (id) { return el(id).offsetWidth > 0; });
+  }
 
   function render() {
     var live = isLive();
@@ -268,18 +379,30 @@
     el('speed').textContent = SPEEDS[speedIndex] + '×';
 
     bar.className = focus === 'bar' ? 'focused' : '';
-    for (var i = 0; i < buttonIds.length; i++) {
-      var id = buttonIds[i];
-      el(id).className = 'button' + (focus === id ? ' focused' : '') + (live && id !== 'play' && id !== 'quality' ? ' off' : '');
+    for (var i = 0; i < ALL_BUTTONS.length; i++) {
+      var id = ALL_BUTTONS[i];
+      var off = live && (id === 'rewind' || id === 'forward' || id === 'speed');
+      el(id).className = 'button' + (focus === id && !panel ? ' focused' : '') + (off ? ' off' : '');
     }
   }
 
   function showControls() {
+    // As in BrowseHere, the controls always come back with Play chosen
+    if (!isShown && !cursorShown) focus = 'play';
     isShown = true;
     controls.className = 'shown';
     render();
     clearTimeout(hideTimer);
-    hideTimer = setTimeout(hideControls, HIDE_AFTER_MS);
+    hideTimer = setTimeout(autoHide, HIDE_AFTER_MS);
+  }
+
+  // The controls stay while the video is paused or a list is open
+  function autoHide() {
+    if (panel || (video.paused && started)) {
+      hideTimer = setTimeout(autoHide, HIDE_AFTER_MS);
+      return;
+    }
+    hideControls();
   }
 
   function hideControls() {
@@ -287,6 +410,7 @@
     isShown = false;
     controls.className = '';
     clearTimeout(hideTimer);
+    hideCursor();
   }
 
   function togglePlay() {
@@ -317,10 +441,16 @@
     scrubTo = null;
   }
 
-  function nextSpeed() {
+  function setSpeed(index) {
     if (isLive()) return;
-    speedIndex = (speedIndex + 1) % SPEEDS.length;
+    speedIndex = index;
     video.playbackRate = SPEEDS[speedIndex];
+    remember('speed', String(SPEEDS[speedIndex]));
+  }
+
+  function bookmark() {
+    // The app keeps the bookmarks; it answers with a note on the screen
+    console.log('__vikno__:' + JSON.stringify({ action: 'bookmark', url: info.pageUrl, title: info.title || '', at: Date.now() }));
   }
 
   function press() {
@@ -328,19 +458,10 @@
     else if (focus === 'play') togglePlay();
     else if (focus === 'rewind') seekBy(-REWIND_SEC);
     else if (focus === 'forward') seekBy(FORWARD_SEC);
-    else if (focus === 'speed') nextSpeed();
-    else if (focus === 'quality') nextQuality();
-  }
-
-  // The same video in the next size the page offered
-  function nextQuality() {
-    var others = info.others;
-    var index = 0;
-    for (var i = 0; i < others.length; i++) {
-      if (others[i].id === info.id) index = i;
-    }
-    savePosition();
-    window.location.replace('player.html?id=' + others[(index + 1) % others.length].id);
+    else if (focus === 'speed') { if (!isLive()) openSpeedPanel(); }
+    else if (focus === 'list') openListPanel();
+    else if (focus === 'subs') openSubtitlesPanel();
+    else if (focus === 'star') bookmark();
   }
 
   // IPTV: the next or the previous channel of the list
@@ -350,8 +471,9 @@
   }
 
   function moveFocus(direction) {
-    var index = buttonIds.indexOf(focus) + direction;
-    if (index >= 0 && index < buttonIds.length) focus = buttonIds[index];
+    var ids = buttonIds();
+    var index = ids.indexOf(focus) + direction;
+    if (index >= 0 && index < ids.length) focus = ids[index];
   }
 
   function leave() {
@@ -361,11 +483,229 @@
     else window.location.href = '/portal/index.html';
   }
 
+  // ---- Lists at the right: videos of the page, speed, subtitles ----
+
+  function openPanel(title, rows) {
+    panel = { rows: rows, index: 0 };
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].checked) panel.index = i;
+    }
+    el('panel-title').textContent = title;
+    var box = el('panel-rows');
+    box.innerHTML = '';
+    rows.forEach(function (row, index) {
+      var item = document.createElement('div');
+      item.className = 'row';
+      item.setAttribute('data-row', index);
+      var text = document.createElement('div');
+      text.className = 'row-text';
+      text.textContent = row.text;
+      item.appendChild(text);
+      if (row.more) {
+        var more = document.createElement('div');
+        more.className = 'row-more';
+        more.textContent = row.more;
+        item.appendChild(more);
+      }
+      var check = document.createElement('div');
+      check.className = 'row-check';
+      check.textContent = '✓';
+      item.appendChild(check);
+      box.appendChild(item);
+    });
+    el('panel').style.display = 'block';
+    renderPanel(true);
+    render();
+  }
+
+  function renderPanel(follow) {
+    var items = el('panel-rows').children;
+    for (var i = 0; i < items.length; i++) {
+      items[i].className = 'row' + (i === panel.index ? ' focused' : '') + (panel.rows[i].checked ? ' checked' : '');
+    }
+    var chosen = items[panel.index];
+    if (!follow || !chosen) return;
+    var box = el('panel-rows');
+    if (chosen.offsetTop < box.scrollTop) box.scrollTop = chosen.offsetTop;
+    else if (chosen.offsetTop + chosen.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = chosen.offsetTop + chosen.offsetHeight - box.clientHeight;
+  }
+
+  function closePanel() {
+    panel = null;
+    el('panel').style.display = 'none';
+    showControls();
+  }
+
+  function choosePanelRow(index) {
+    var row = panel && panel.rows[index];
+    if (!row) return;
+    closePanel();
+    row.choose();
+    render();
+  }
+
+  function openSpeedPanel() {
+    openPanel('Швидкість', SPEEDS.map(function (speed, index) {
+      return { text: speed + '×', checked: index === speedIndex, choose: function () { setSpeed(index); } };
+    }));
+  }
+
+  function openListPanel() {
+    openPanel('Відео на сторінці', info.others.map(function (other) {
+      var more = other.source || '';
+      if (other.seconds) more = formatTime(other.seconds) + (more ? ' · ' + more : '');
+      return {
+        text: other.label, more: more, checked: other.id === info.id,
+        choose: function () {
+          if (other.id === info.id) return;
+          savePosition();
+          window.location.replace('player.html?id=' + other.id);
+        }
+      };
+    }));
+  }
+
+  function openSubtitlesPanel() {
+    var tracks = subtitleTracks();
+    var anyOn = tracks.some(function (track) { return track.mode === 'showing'; });
+    var rows = [{ text: 'Вимкнено', checked: !anyOn, choose: function () { chooseSubtitles(''); } }];
+    tracks.forEach(function (track, index) {
+      var name = trackName(track, index);
+      rows.push({ text: name, checked: track.mode === 'showing', choose: function () { chooseSubtitles(name); } });
+    });
+    openPanel('Субтитри', rows);
+  }
+
+  // ---- Cursor: the phone's touchpad or a mouse ----
+
+  function showCursor() {
+    cursorShown = true;
+    cursor.style.display = 'block';
+    cursor.style.transform = 'translate3d(' + Math.round(cursorX) + 'px,' + Math.round(cursorY) + 'px,0)';
+  }
+
+  function hideCursor() {
+    cursorShown = false;
+    cursor.style.display = 'none';
+  }
+
+  // What the cursor is over: { button: id } / { bar: true } / { row: index } / { panel: true } / null
+  function thingAt(x, y) {
+    var node = document.elementFromPoint(x, y);
+    while (node && node !== document.body) {
+      if (node.getAttribute && node.getAttribute('data-row') !== null) return { row: +node.getAttribute('data-row') };
+      if (node.id === 'panel') return { panel: true };
+      if (node.id === 'bar') return { bar: true };
+      if (ALL_BUTTONS.indexOf(node.id) !== -1) return { button: node.id };
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  function hoverAt(x, y) {
+    var thing = thingAt(x, y);
+    if (panel) {
+      if (thing && thing.row !== undefined && thing.row !== panel.index) { panel.index = thing.row; renderPanel(false); }
+      return;
+    }
+    if (thing && thing.button) focus = thing.button;
+    else if (thing && thing.bar && !isLive()) focus = 'bar';
+  }
+
+  function pointerMovedTo(x, y) {
+    cursorX = Math.max(0, Math.min(window.innerWidth - 1, x));
+    cursorY = Math.max(0, Math.min(window.innerHeight - 1, y));
+    // Shown before the controls, so they do not jump back to Play
+    showCursor();
+    var wasShown = isShown;
+    showControls();
+    if (wasShown) hoverAt(cursorX, cursorY);
+    render();
+  }
+
+  function pressAt(x, y) {
+    if (!isShown && !panel) {
+      // The first press only brings the controls back
+      showControls();
+      return;
+    }
+    var thing = thingAt(x, y);
+    if (panel) {
+      if (thing && thing.row !== undefined) choosePanelRow(thing.row);
+      else if (!thing || !thing.panel) closePanel();
+      return;
+    }
+    if (thing && thing.button) {
+      focus = thing.button;
+      press();
+    } else if (thing && thing.bar) {
+      if (!isLive() && isFinite(video.duration) && video.duration) {
+        var box = el('track').getBoundingClientRect();
+        var part = Math.max(0, Math.min(1, (x - box.left) / box.width));
+        clearTimeout(scrubTimer);
+        scrubTo = null;
+        video.currentTime = Math.min(video.duration - 1, part * video.duration);
+        focus = 'bar';
+      }
+    } else {
+      togglePlay();
+    }
+    showControls();
+  }
+
+  // The phone's remote page talks to the player through this, the same way as to a site
+  window.__viknoRemote = function (command, a, b) {
+    if (command === 'move') {
+      pointerMovedTo(cursorX + a * TOUCHPAD_SCALE, cursorY + b * TOUCHPAD_SCALE);
+    } else if (command === 'tap') {
+      if (cursorShown) pressAt(cursorX, cursorY);
+      else { showControls(); showCursor(); }
+    } else if (command === 'scroll' && panel) {
+      el('panel-rows').scrollTop += b * PANEL_SCROLL_SCALE;
+    }
+  };
+
+  var lastMouseX = -1;
+  var lastMouseY = -1;
+  document.addEventListener('mousemove', function (event) {
+    // A still mouse also reports "moves" now and then; only a real one wakes the controls
+    if (event.clientX === lastMouseX && event.clientY === lastMouseY) return;
+    lastMouseX = event.clientX;
+    lastMouseY = event.clientY;
+    pointerMovedTo(event.clientX, event.clientY);
+  });
+  document.addEventListener('click', function (event) {
+    cursorX = event.clientX;
+    cursorY = event.clientY;
+    pressAt(event.clientX, event.clientY);
+  });
+
+  // ---- Keys of the remote ----
+
+  function onPanelKey(code, event) {
+    if (code === KEY.UP || code === KEY.DOWN) {
+      var next = panel.index + (code === KEY.UP ? -1 : 1);
+      if (next >= 0 && next < panel.rows.length) { panel.index = next; renderPanel(true); }
+    } else if (code === KEY.OK) {
+      if (!event.repeat) choosePanelRow(panel.index);
+    } else if (code === KEY.BACK || code === KEY.ESC || code === KEY.LEFT) {
+      closePanel();
+    } else if (code !== KEY.RIGHT) {
+      return false;
+    }
+    return true;
+  }
+
   function onKey(event) {
     var code = event.keyCode;
     var handled = true;
+    var isArrowOrOk = code === KEY.LEFT || code === KEY.RIGHT || code === KEY.UP || code === KEY.DOWN || code === KEY.OK;
+    // The remote takes over from the cursor
+    if (isArrowOrOk && cursorShown) hideCursor();
 
-    if (code === KEY.BACK || code === KEY.ESC) {
+    if (panel && onPanelKey(code, event)) {
+      // The list took the key
+    } else if (code === KEY.BACK || code === KEY.ESC) {
       if (isShown && started) hideControls();
       else leave();
     } else if (code === KEY.STOP) {
@@ -384,7 +724,7 @@
                (!isShown && (code === KEY.UP || code === KEY.DOWN)))) {
       // Watching TV: up and down change the channel
       switchChannel(code === KEY.CHANNEL_UP || code === KEY.UP ? 1 : -1);
-    } else if (code === KEY.LEFT || code === KEY.RIGHT || code === KEY.UP || code === KEY.DOWN || code === KEY.OK) {
+    } else if (isArrowOrOk) {
       if (!isShown) {
         // The first key only brings the controls back
         showControls();
@@ -407,6 +747,8 @@
 
   video.addEventListener('loadedmetadata', function () {
     resume();
+    // The speed is touched only when it is not the usual one: the TV's sound is best left alone
+    if (!isLive() && SPEEDS[speedIndex] !== 1) video.playbackRate = SPEEDS[speedIndex];
     render();
   });
   video.addEventListener('playing', function () {
@@ -415,6 +757,8 @@
       clearTimeout(startTimer);
     }
     el('spinner').style.display = 'none';
+    // A new source starts at the usual speed again
+    if (!isLive() && video.playbackRate !== SPEEDS[speedIndex]) video.playbackRate = SPEEDS[speedIndex];
     render();
   });
   video.addEventListener('waiting', function () { el('spinner').style.display = 'block'; });
@@ -423,6 +767,10 @@
   video.addEventListener('timeupdate', function () { if (isShown) render(); });
   video.addEventListener('ended', function () { savePosition(); showControls(); });
   video.addEventListener('error', nextSource);
+  if (video.textTracks && video.textTracks.addEventListener) {
+    // Subtitles that come inside the video itself
+    video.textTracks.addEventListener('addtrack', refreshSubtitles);
+  }
 
   document.addEventListener('keydown', onKey, true);
   setInterval(savePosition, SAVE_EVERY_MS);

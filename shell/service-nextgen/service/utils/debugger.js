@@ -217,7 +217,7 @@ function watchPages(client) {
             // The star: into the bookmarks row, or out of it when the page is there already
             const added = store.toggleBookmark(message.url, message.title);
             const text = added === null ? 'Цю сторінку не можна додати' : (added ? 'Додано в закладки' : 'Прибрано із закладок');
-            client.Runtime.evaluate({ expression: 'window.TizenPortal&&window.TizenPortal.showToast&&window.TizenPortal.showToast(' + JSON.stringify(text) + ')' }, () => { });
+            client.Runtime.evaluate({ expression: 'window.TizenPortal&&window.TizenPortal.showToast?window.TizenPortal.showToast(' + JSON.stringify(text) + '):window.__viknoNote&&window.__viknoNote(' + JSON.stringify(text) + ')' }, () => { });
         }
         // A tile on the home screen; the home screen takes it when it opens next
         if (message.action === 'tile') store.addPending(message.url, message.title);

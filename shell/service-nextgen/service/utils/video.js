@@ -66,6 +66,60 @@ function playbackHeaders(headers) {
     return out;
 }
 
+// ---- Subtitles the page loads or offers ----
+
+const SUBTITLE_URL = /\.(vtt|srt)(?:[?&#%;\/]|$)/i;
+const MAX_SUBTITLES = 12;
+const MAX_SUBTITLE_PAGES = 20;
+const LANGUAGES = { uk: 'Українська', ukr: 'Українська', ua: 'Українська', en: 'English', eng: 'English',
+    pl: 'Polski', pol: 'Polski', de: 'Deutsch', ger: 'Deutsch', deu: 'Deutsch', fr: 'Français', fre: 'Français', fra: 'Français',
+    es: 'Español', spa: 'Español', it: 'Italiano', ita: 'Italiano', ru: 'Русский', rus: 'Русский' };
+let subtitlesByPage = {};
+let subtitlePages = [];
+
+function languageName(code) {
+    return LANGUAGES[String(code || '').toLowerCase().split('-')[0]] || '';
+}
+
+// A language written in the file's address, as in "film.uk.vtt" or "/subs/eng/film.srt"
+function languageFromUrl(url) {
+    const path = String(url).split(/[?#]/)[0].toLowerCase();
+    const found = /(?:^|[._\-\/])([a-z]{2,3})(?:[._\-\/][^\/]*)?\.(?:vtt|srt)$/.exec(path);
+    return found ? languageName(found[1]) : '';
+}
+
+function addSubtitle(url, headers, label, language) {
+    if (!page.url || page.skip || !/^https?:\/\//i.test(url)) return;
+    let list = subtitlesByPage[page.url];
+    if (!list) {
+        list = subtitlesByPage[page.url] = [];
+        subtitlePages.push(page.url);
+        if (subtitlePages.length > MAX_SUBTITLE_PAGES) delete subtitlesByPage[subtitlePages.shift()];
+    }
+    const known = list.filter(item => item.url === url)[0];
+    const name = String(label || '').slice(0, 40) || languageName(language) || languageFromUrl(url);
+    if (known) {
+        if (name && !known.name) known.name = name;
+        return;
+    }
+    if (list.length >= MAX_SUBTITLES) return;
+    list.push({ url: url, headers: playbackHeaders(headers), name: name });
+}
+
+function subtitlesFor(item) {
+    return (subtitlesByPage[item.pageUrl] || []).map((one, index) => ({
+        label: one.name || 'Субтитри ' + (index + 1),
+        src: '/relay?id=' + item.id + '&sub=' + index
+    }));
+}
+
+// The player's browser reads WebVTT only; SubRip differs by the first line and the comma in times.
+function toVtt(text) {
+    text = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    if (/^WEBVTT/.test(text)) return text;
+    return 'WEBVTT\n\n' + text.replace(/(\d\d:\d\d:\d\d),(\d\d\d)/g, '$1.$2');
+}
+
 function reset(url) {
     page = { url: url || '', title: '', skip: SKIP_PAGES.some(part => (url || '').indexOf(part) !== -1) };
     seen = {};
@@ -239,6 +293,9 @@ function push() {
     }, () => { });
 }
 
+const TRACKS_ON_PAGE = 'JSON.stringify([].slice.call(document.querySelectorAll("video track")).filter(function(t){' +
+    'return t.src&&(!t.kind||t.kind==="subtitles"||t.kind==="captions")}).slice(0,12).map(function(t){return[t.src,t.label||"",t.srclang||""]}))';
+
 function attach(newClient) {
     client = newClient;
     reset('');
@@ -250,6 +307,7 @@ function attach(newClient) {
         if (page.skip || !msg.request) return;
         const url = msg.request.url;
         rememberRequest(msg.requestId, url, msg.request.headers);
+        if (SUBTITLE_URL.test(url)) addSubtitle(url, msg.request.headers);
         let type = typeFromUrl(url);
         if (!type && !acceptUsed) {
             const accept = header(msg.request.headers, 'accept');
@@ -283,6 +341,13 @@ function attach(newClient) {
             }
             if (items.length) push();
         });
+        // Subtitles the page's own player offers but has not loaded yet
+        client.Runtime.evaluate({ expression: TRACKS_ON_PAGE, returnByValue: true }, (err, res) => {
+            if (err || !res || !res.result || typeof res.result.value !== 'string') return;
+            try {
+                JSON.parse(res.result.value).forEach(track => addSubtitle(track[0], {}, track[1], track[2]));
+            } catch (e) { }
+        });
     });
     client.on('disconnect', () => {
         if (client === newClient) client = null;
@@ -305,7 +370,7 @@ function siblings(id) {
     if (!item || !item.pageUrl) return [];
     const out = [];
     for (const key in byId) {
-        if (byId[key].pageUrl === item.pageUrl) out.push({ id: key, label: label(byId[key]), seconds: byId[key].seconds });
+        if (byId[key].pageUrl === item.pageUrl) out.push({ id: key, label: label(byId[key]), seconds: byId[key].seconds, source: sourceOf(byId[key].url) });
     }
     return out;
 }
@@ -318,7 +383,7 @@ function info(id) {
     return {
         id: item.id, type: item.type, label: label(item), title: item.title || '', pageUrl: item.pageUrl,
         seconds: item.seconds, live: item.live, direct: item.url, relayed: '/relay?id=' + item.id,
-        others: siblings(id), list: item.list || '', channel: item.channel, channels: item.channels || 0
+        others: siblings(id), subtitles: subtitlesFor(item), list: item.list || '', channel: item.channel, channels: item.channels || 0
     };
 }
 
@@ -331,10 +396,26 @@ function rewritePlaylist(text, baseUrl, id) {
     }).join('\n');
 }
 
+// Answers /relay?id=..&sub=N: a subtitle file of the video's page, as WebVTT.
+function relaySubtitle(item, index, res) {
+    const one = (subtitlesByPage[item.pageUrl] || [])[+index];
+    if (!one) return res.status(404).send('Not found');
+    const headers = Object.assign({}, one.headers);
+    if (!header(headers, 'referer') && item.pageUrl) headers.Referer = item.pageUrl;
+    fetch(one.url, { headers: headers, timeout: 15000 }).then(upstream => upstream.text()).then(text => {
+        res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.send(toVtt(text));
+    }).catch(err => {
+        if (!res.headersSent) res.status(502).send('Relay failed: ' + err.message);
+    });
+}
+
 // Answers /relay?id=..[&u=..]: fetches for the player with the site's headers.
 function relay(req, res) {
     const query = urlLib.parse(req.url, true).query;
     const item = byId[query.id];
+    if (item && query.sub !== undefined) return relaySubtitle(item, query.sub, res);
     const target = query.u || (item && item.url);
     if (!item || !/^https?:\/\//i.test(target || '')) return res.status(404).send('Not found');
 
@@ -362,4 +443,4 @@ function relay(req, res) {
     });
 }
 
-module.exports = { register, attach, info, relay, typeFromUrl, readHls, readDash, rewritePlaylist, publicList };
+module.exports = { register, attach, info, relay, typeFromUrl, readHls, readDash, rewritePlaylist, publicList, toVtt, languageFromUrl };
