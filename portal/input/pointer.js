@@ -270,6 +270,98 @@ export function movePointerBy(dx, dy) {
   noteInput();
   setPointerPosition(posX + dx, posY + dy);
   dispatchMouse(document.elementFromPoint(posX, posY), 'mousemove');
+
+  // Pushing on inside the edge zone scrolls the page, as a held arrow does
+  if (!isPressed) {
+    var view = getViewport();
+    var edge = Math.floor(view.width / EDGE_DIVISOR);
+    var scrollX = 0;
+    var scrollY = 0;
+    if ((posX > view.width - edge && dx > 0) || (posX < edge && dx < 0)) scrollX = dx;
+    if ((posY > view.height - edge && dy > 0) || (posY < edge && dy < 0)) scrollY = dy;
+    if (scrollX || scrollY) scrollUnderPointer(scrollX, scrollY);
+  }
+  leaveTextField();
+}
+
+/** How far outside a text field the cursor may be before the field lets go (px). */
+var FIELD_LEAVE_MARGIN = 40;
+
+function isTextField(el) {
+  if (!el || !el.tagName) return false;
+  if (el.isContentEditable || el.tagName === 'TEXTAREA') return true;
+  if (el.tagName !== 'INPUT') return false;
+  var type = (el.getAttribute('type') || 'text').toLowerCase();
+  return ['text', 'search', 'url', 'email', 'tel', 'password', 'number'].indexOf(type) !== -1;
+}
+
+/**
+ * A text field that was clicked keeps the TV's keyboard coming back on every key.
+ * Once the cursor has moved away from it, the field lets go.
+ * @param {boolean} [always] - let go wherever the cursor is
+ */
+function leaveTextField(always) {
+  var field = document.activeElement;
+  if (!isTextField(field) || (field.id || '').indexOf('tp-') === 0) return;
+  if (!always) {
+    var box = field.getBoundingClientRect();
+    if (posX >= box.left - FIELD_LEAVE_MARGIN && posX <= box.right + FIELD_LEAVE_MARGIN &&
+        posY >= box.top - FIELD_LEAVE_MARGIN && posY <= box.bottom + FIELD_LEAVE_MARGIN) return;
+  }
+  try {
+    field.blur();
+  } catch (err) {
+    // Stays as it is
+  }
+}
+
+/** Screen width is divided by this to get how far OK looks for something to press. */
+var SNAP_DIVISOR = 18;
+var SNAP_STEP = 12;
+var SNAP_DIRECTIONS = 12;
+var PRESSABLE_TAGS = { A: 1, BUTTON: 1, INPUT: 1, SELECT: 1, TEXTAREA: 1, LABEL: 1, SUMMARY: 1, VIDEO: 1, AUDIO: 1, IFRAME: 1, OBJECT: 1, EMBED: 1 };
+var PRESSABLE_ROLES = { button: 1, link: 1, tab: 1, menuitem: 1, checkbox: 1, radio: 1, option: 1, 'switch': 1, slider: 1 };
+
+/**
+ * Does pressing this element do something?
+ */
+function isPressable(element) {
+  if (!element || element === document.body || element === document.documentElement) return false;
+  try {
+    // The hand cursor is inherited, so one look covers the element's parents too
+    if (window.getComputedStyle(element).cursor === 'pointer') return true;
+  } catch (err) {
+    // Goes on to the tags
+  }
+  for (var el = element, depth = 0; el && el !== document.body && depth < 6; el = el.parentElement, depth++) {
+    if (PRESSABLE_TAGS[el.tagName] || el.isContentEditable) return true;
+    if (PRESSABLE_ROLES[el.getAttribute('role')] || el.hasAttribute('onclick')) return true;
+    var tab = el.getAttribute('tabindex');
+    if (tab !== null && tab !== '-1') return true;
+  }
+  return false;
+}
+
+/**
+ * OK on an empty spot: move the cursor to the nearest thing that can be pressed, if one is close
+ */
+function snapToPressable() {
+  if (isPressable(document.elementFromPoint(posX, posY))) return;
+  var view = getViewport();
+  var reach = view.width / SNAP_DIVISOR;
+  for (var radius = SNAP_STEP; radius <= reach; radius += SNAP_STEP) {
+    for (var i = 0; i < SNAP_DIRECTIONS; i++) {
+      var angle = i * 2 * Math.PI / SNAP_DIRECTIONS;
+      var x = posX + Math.cos(angle) * radius;
+      var y = posY + Math.sin(angle) * radius;
+      if (x < 0 || y < 0 || x >= view.width || y >= view.height) continue;
+      if (isPressable(document.elementFromPoint(x, y))) {
+        posX = x;
+        posY = y;
+        return;
+      }
+    }
+  }
 }
 
 /**
@@ -424,6 +516,7 @@ function tick() {
   }
 
   render();
+  leaveTextField();
   rafId = requestAnimationFrame(tick);
 }
 
@@ -515,6 +608,7 @@ function pressAtPointer() {
 
   isPressed = true;
   noteInput();
+  snapToPressable();
   render();
   dispatchMouse(document.elementFromPoint(posX, posY), 'mousedown');
 }
@@ -535,6 +629,8 @@ function releaseAtPointer(click) {
   if (!click) return;
 
   console.log('TizenPortal: Click at', posX, posY, element.tagName);
+  // A click anywhere else takes the text field out of use
+  if (!isTextField(element)) leaveTextField(true);
   if (element.focus) {
     try {
       element.focus();

@@ -185,6 +185,16 @@ function setPhoneKey(key) {
     save();
 }
 
+// The certificate of the phone remote's https side: { key, cert, host, until }
+function getPhoneCert() {
+    return load().phoneCert || null;
+}
+
+function setPhoneCert(cert) {
+    load().phoneCert = cert;
+    save();
+}
+
 function getIptv() {
     return load().iptv;
 }
@@ -206,5 +216,5 @@ function removeIptv(id) {
 }
 
 module.exports = {
-    getPhoneKey, getBookmarks, toggleBookmark, removeBookmark,
+    getPhoneKey, getPhoneCert, setPhoneCert, getBookmarks, toggleBookmark, removeBookmark,
     setPhoneKey, getSettings, setSetting, getIptv, addIptv, removeIptv, getAdblock, setAdblockOn, countBlocked, cleanUrl, addVisit, setTitle, getHistory, removeVisit, clearHistory, addPending, takePending };

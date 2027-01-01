@@ -11,6 +11,7 @@ import { getBundle } from '../bundles/registry.js';
 import { applyPortalPreferences, showPreferences } from './preferences.js';
 import { getSearchEngine } from '../core/utils.js';
 import { initHistory } from './history.js';
+import { openSearch } from './addressbar.js';
 
 /**
  * Portal container element
@@ -300,10 +301,9 @@ function createSearchCardElement(index) {
   nameEl.textContent = engine.name;
   el.appendChild(nameEl);
 
-  // Opens the search engine's own front page
+  // Opens the search field right on the home screen; what is typed opens as search results
   var open = function() {
-    var home = (/^https?:\/\/[^\/]+/.exec(engine.url) || [engine.url])[0] + '/';
-    if (window.TizenPortal && window.TizenPortal.navigateUrl) window.TizenPortal.navigateUrl(home);
+    openSearch();
   };
   el.addEventListener('click', open);
 

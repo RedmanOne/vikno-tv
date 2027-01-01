@@ -61,6 +61,8 @@ let starting = false;
 function launch() {
   starting = true;
   // A running copy would keep its debug port: stop it first (by package, the TV refuses the app id here)
+  // The link to the TV drops when the TV sleeps: make it again first
+  try { execFileSync(SDB, ['connect', TV], { encoding: 'utf8' }); } catch (e) { /* the launch below reports it */ }
   try { sdb('shell', '0', 'kill', APP_ID.split('.')[0]); } catch (e) { /* was not running */ }
   const launched = sdb('shell', '0', 'debug', APP_ID);
   const port = Number((/port:\s*(\d+)/.exec(launched) || [])[1]);

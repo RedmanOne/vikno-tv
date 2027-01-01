@@ -8,6 +8,7 @@
 // that scanned the code once can keep the page (on its home screen) and connect again.
 
 const http = require('http');
+const https = require('https');
 const os = require('os');
 const crypto = require('crypto');
 const qrcode = require('qrcode-generator');
@@ -15,6 +16,8 @@ const qrcode = require('qrcode-generator');
 const WebSocket = process.version === 'v4.4.3' ? require('ws-old') : require('ws-new');
 
 const PORT = 8178;
+// The same remote over https: a phone's browser gives a page the microphone only there
+const SECURE_PORT = 8180;
 const MAX_TEXT_BYTES = 4000;
 const ANSWER_WAIT_MS = 5000;
 const HOME_PAGE = ((global.__vikno && global.__vikno.pcHost) || 'http://127.0.0.1:8177') + '/portal/index.html';
@@ -23,15 +26,17 @@ const KEY_CODES = {
     left: 37, up: 38, right: 39, down: 40, ok: 13, back: 10009, bar: 403, cursor: 404,
     playpause: 10252, rew: 412, ff: 417, chup: 427, chdown: 428
 };
-// Presses a key in the page: down now, up a moment later, like a short press of the remote.
+// Sends a key event to the page, as the TV's own remote does. phase: 'down', 'up', or 'press' (down now, up a moment later).
 // OK on something that nothing handled clicks it, as the real key would.
-const PRESS_KEY = '(function(c){var el=document.activeElement||document.body;' +
+const PRESS_KEY = '(function(c,p){var el=document.activeElement||document.body;' +
     'function ev(t){var e=new KeyboardEvent(t,{bubbles:true,cancelable:true});' +
     'Object.defineProperty(e,"keyCode",{get:function(){return c}});' +
     'Object.defineProperty(e,"which",{get:function(){return c}});el.dispatchEvent(e);return e}' +
+    'if(p==="up"){ev("keyup");return}' +
     'var d=ev("keydown");if(c===13&&!d.defaultPrevented&&el!==document.body&&el.click)el.click();' +
-    'setTimeout(function(){ev("keyup")},60)})';
+    'if(p==="press")setTimeout(function(){ev("keyup")},60)})';
 const store = require('./store.js');
+const certificate = require('./cert.js');
 
 let key = store.getPhoneKey();
 if (!key) {
@@ -134,9 +139,10 @@ function onRemote(socket, raw) {
     else if (msg.t === 'tap') run('window.__viknoRemote&&__viknoRemote("tap")');
     else if (msg.t === 'scroll') run('window.__viknoRemote?__viknoRemote("scroll",0,' + number(msg.dy) + '):window.scrollBy(0,' + number(msg.dy) * 4 + ')');
     else if (msg.t === 'key') {
+        if (msg.up && (msg.name === 'home' || msg.name === 'zoomin' || msg.name === 'zoomout')) return;
         if (msg.name === 'home') client.Page.navigate({ url: HOME_PAGE }, quiet);
         else if (msg.name === 'zoomin' || msg.name === 'zoomout') run('window.__viknoZoom&&__viknoZoom(' + (msg.name === 'zoomin' ? 1 : -1) + ')');
-        else if (KEY_CODES[msg.name]) run(PRESS_KEY + '(' + KEY_CODES[msg.name] + ')');
+        else if (KEY_CODES[msg.name]) run(PRESS_KEY + '(' + KEY_CODES[msg.name] + ',"' + (msg.up ? 'up' : (msg.down ? 'down' : 'press')) + '")');
     } else if (msg.t === 'text' && typeof msg.text === 'string' && msg.text.length <= MAX_TEXT_BYTES) {
         deliver(msg.text, msg.enter ? 'send' : 'type', (where) => {
             try {
@@ -171,6 +177,11 @@ function onRequest(req, res) {
             res.writeHead(404);
             res.end();
         });
+    }
+    // The plain page asks this to learn whether the phone already lets the https side through
+    if (req.method === 'GET' && parts[0] === '/ping') {
+        res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+        return res.end();
     }
     if (req.method === 'GET' && parts[0] === '/') {
         return readPage().then((data) => {
@@ -210,9 +221,31 @@ function start(getPage, getIcon) {
     readIcon = getIcon;
     server = http.createServer(onRequest);
     server.on('error', (err) => console.log('Vikno: phone input is off: ' + err.message));
+    listen(server, PORT);
+    try {
+        const secure = https.createServer(ownCertificate(), onRequest);
+        secure.on('error', (err) => console.log('Vikno: voice from the phone is off: ' + err.message));
+        listen(secure, SECURE_PORT);
+    } catch (err) {
+        console.log('Vikno: voice from the phone is off: ' + err.message);
+    }
+}
+
+// The kept certificate, or a new one when there is none, it ends soon, or the address changed
+function ownCertificate() {
+    const host = address() || '127.0.0.1';
+    let cert = store.getPhoneCert();
+    if (!cert || cert.host !== host || cert.until - Date.now() < 30 * certificate.DAY_MS) {
+        cert = certificate.make(host);
+        store.setPhoneCert(cert);
+    }
+    return { key: cert.key, cert: cert.cert };
+}
+
+function listen(anyServer, port) {
     // The remote (touchpad, buttons, live typing) talks over a WebSocket; the key is checked as it connects.
     const sockets = new WebSocket.Server({
-        server: server,
+        server: anyServer,
         verifyClient: (info) => {
             const parts = info.req.url.split('?');
             return parts[0] === '/ws' && ('&' + (parts[1] || '') + '&').indexOf('&k=' + key + '&') !== -1;
@@ -226,7 +259,7 @@ function start(getPage, getIcon) {
         } catch (e) { }
     });
     sockets.on('error', quiet);
-    server.listen(PORT, '0.0.0.0');
+    anyServer.listen(port, '0.0.0.0');
 }
 
 // Called when the debugger link to the browser page is up.
