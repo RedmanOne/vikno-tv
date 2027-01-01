@@ -29,8 +29,10 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
                 if (!mdl.evaluateScriptOnDocumentStart && mdl.name !== '') {
                     const cache = modulesCache.get(mdl.fullName);
                     if (cache) {
+                        client.Runtime.evaluate({ expression: EARLY, contextId: msg.context.id });
                         client.Runtime.evaluate({ expression: forPage(cache), contextId: msg.context.id });
                     } else {
+                        client.Runtime.evaluate({ expression: EARLY, contextId: msg.context.id });
                         getRuntime().then(modFile => {
                             modulesCache.set(mdl.fullName, modFile);
                             client.Runtime.evaluate({ expression: forPage(modFile), contextId: msg.context.id });
@@ -128,6 +130,18 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
 // The browser's own pages (served by this service) stay without the script made for sites: the home
 // screen loads it by itself - a second copy made every key press count twice - and the player and
 // IPTV pages drive the remote themselves.
+// Runs in a site before the runtime, which is large and takes about a second to start on the TV:
+// the page is given its 1280 width at once, so it is not first drawn small and then redrawn.
+// A site's own viewport line, read later, would win, so the width is set again until the runtime takes over.
+const EARLY = '(function(){if(location.port==="8177"&&/^\\/portal\\//.test(location.pathname))return;' +
+    'if(window.__viknoEarly)return;window.__viknoEarly=1;var n=0;' +
+    'function lock(){var r=document.documentElement,h=document.head||r;if(!h)return;' +
+    'var all=document.querySelectorAll("meta[name=viewport]"),w="width=1280, user-scalable=no";' +
+    'if(!all.length){var m=document.createElement("meta");m.name="viewport";m.setAttribute("content",w);h.appendChild(m)}' +
+    'for(var i=0;i<all.length;i++)if(all[i].getAttribute("content")!==w)all[i].setAttribute("content",w);' +
+    'r.classList.add("tp-site-width")}' +
+    'lock();var t=setInterval(function(){if(window.TizenPortal||++n>60){clearInterval(t);return}lock()},100)})()';
+
 function forPage(runtime) {
     return settings.forPage() + adblock.forPage() + 'if(!(location.port==="8177"&&/^\\/portal\\//.test(location.pathname))){' + runtime + '\n}';
 }
