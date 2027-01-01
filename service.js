@@ -11,6 +11,8 @@ function _createForOfIteratorHelper(r, e) { var t = "undefined" != typeof Symbol
 function _unsupportedIterableToArray(r, a) { if (r) { if ("string" == typeof r) return _arrayLikeToArray(r, a); var t = {}.toString.call(r).slice(8, -1); return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray(r, a) : void 0; } }
 function _arrayLikeToArray(r, a) { (null == a || a > r.length) && (a = r.length); for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e]; return n; }
 module.exports.onStart = function () {
+  var log = __nccwpck_require__(257);
+  log.install();
   console.log('Service started');
   var adbhost = __nccwpck_require__(8304);
   var express = __nccwpck_require__(2859);
@@ -96,6 +98,7 @@ module.exports.onStart = function () {
       }
       if (parts[0] === '/api/phone') return res.json(phone.info());
       if (parts[0] === '/api/version') return res.json(updater.getState());
+      if (parts[0] === '/api/log') return res.type('text/plain; charset=utf-8').send(log.read());
       if (parts[0] === '/api/iptv') return res.json(iptv.lists());
       if (parts[0] === '/api/iptv/add') {
         var lists = iptv.add(query.url, query.name);
@@ -193,12 +196,13 @@ module.exports.onStart = function () {
       port: 26101
     });
     adbClient._stream.on('connect', function () {
-      console.log('ADB connection established');
+      console.log('ADB connection established; asking the TV to start the browser in debug mode');
       //Launch app
       var tbPackageId = tizen.application.getAppInfo().packageId;
       var shellCmd = adbClient.createStream("shell:0 debug ".concat(tbPackageId, ".Vikno").concat(isTizen3 ? ' 0' : ''));
       shellCmd.on('data', function dataIncoming(data) {
         var dataString = data.toString();
+        console.log('The TV answered the debug launch: ' + dataString.trim().slice(0, 120));
         if (dataString.includes('debug')) {
           var port = Number(dataString.substr(dataString.indexOf(':') + 1, 6).replace(' ', ''));
           startDebugging(port, queuedEvents, services, ip, mdl, inDebug, appControlData, false);
@@ -37644,6 +37648,7 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
       host: ip,
       local: true
     }, function (client) {
+      console.log('Linked to the browser page on debug port ' + port);
       client.Runtime.enable();
       client.Debugger.enable();
       watchPages(client);
@@ -37740,6 +37745,7 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
       if (!isAnotherApp) inDebug.webDebug = true;
       appControlData = null;
     }).on('error', function (err) {
+      console.log('No link to the browser page yet (try ' + attempts + '): ' + (err && err.message));
       if (attempts >= 15) {
         if (!isAnotherApp) {
           clientConn.send(clientConn.Event(Events.Error, 'Failed to connect to the debugger'));
@@ -38004,6 +38010,96 @@ module.exports = {
 
 /***/ },
 
+/***/ 257
+(module, __unused_webpack_exports, __nccwpck_require__) {
+
+"use strict";
+
+
+// A log file of what the service did: start-up steps, errors, and the reason it stopped.
+// The TV keeps its own logs closed, so this is the only record of a crash.
+// Read it at /api/log on the TV itself, or at /log on the phone remote's address (with its key).
+var fs = __nccwpck_require__(9896);
+var os = __nccwpck_require__(857);
+var TV_DIR = '/home/owner/share';
+var FILE = (fs.existsSync(TV_DIR) ? TV_DIR : os.tmpdir()) + '/viknoLog.txt';
+var MAX_BYTES = 300 * 1024; // the file is cut back to half of this when it grows past it
+
+var installed = false;
+function two(n) {
+  return (n < 10 ? '0' : '') + n;
+}
+function stamp() {
+  var d = new Date();
+  return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
+}
+function text(value) {
+  if (value instanceof Error) return value.stack || value.message;
+  if (typeof value === 'string') return value;
+  try {
+    return JSON.stringify(value);
+  } catch (e) {
+    return String(value);
+  }
+}
+
+// Written at once, so the last line before a crash is not lost
+function write(line) {
+  try {
+    fs.appendFileSync(FILE, stamp() + ' ' + line + '\n');
+  } catch (e) {}
+}
+function trim() {
+  try {
+    if (fs.statSync(FILE).size <= MAX_BYTES) return;
+    var all = fs.readFileSync(FILE, 'utf8');
+    var kept = all.slice(all.length - MAX_BYTES / 2);
+    fs.writeFileSync(FILE, kept.slice(kept.indexOf('\n') + 1));
+  } catch (e) {}
+}
+function read() {
+  try {
+    return fs.readFileSync(FILE, 'utf8');
+  } catch (e) {
+    return '';
+  }
+}
+
+// Called once, first thing at service start
+function install() {
+  if (installed) return;
+  installed = true;
+  trim();
+  var info = global.__vikno || {};
+  write('==== service start: build ' + info.build + (info.update ? ' (update)' : '') + ', node ' + process.version);
+
+  // Everything the service prints also goes to the file
+  ['log', 'error', 'warn'].forEach(function (name) {
+    var original = console[name];
+    console[name] = function () {
+      write([].slice.call(arguments).map(text).join(' '));
+      return original.apply(console, arguments);
+    };
+  });
+  process.on('uncaughtException', function (err) {
+    write('CRASH: ' + text(err));
+    process.exit(1);
+  });
+  process.on('unhandledRejection', function (err) {
+    return write('unhandled rejection: ' + text(err));
+  });
+  process.on('exit', function (code) {
+    return write('service stopped, code ' + code);
+  });
+}
+module.exports = {
+  install: install,
+  write: write,
+  read: read
+};
+
+/***/ },
+
 /***/ 7588
 (module, __unused_webpack_exports, __nccwpck_require__) {
 
@@ -38085,6 +38181,7 @@ var KEY_CODES = {
 var PRESS_KEY = '(function(c,p){var el=document.activeElement||document.body;' + 'function ev(t){var e=new KeyboardEvent(t,{bubbles:true,cancelable:true});' + 'Object.defineProperty(e,"keyCode",{get:function(){return c}});' + 'Object.defineProperty(e,"which",{get:function(){return c}});el.dispatchEvent(e);return e}' + 'if(p==="up"){ev("keyup");return}' + 'var d=ev("keydown");if(c===13&&!d.defaultPrevented&&el!==document.body&&el.click)el.click();' + 'if(p==="press")setTimeout(function(){ev("keyup")},60)})';
 var store = __nccwpck_require__(4150);
 var certificate = __nccwpck_require__(3761);
+var log = __nccwpck_require__(257);
 var key = store.getPhoneKey();
 if (!key) {
   key = crypto.randomBytes(8).toString('hex');
@@ -38234,6 +38331,14 @@ function onRequest(req, res) {
         type: 'image/png'
       }]
     });
+  }
+  // The service's log, for finding out why the browser closed
+  if (req.method === 'GET' && parts[0] === '/log' && hasKey) {
+    res.writeHead(200, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store'
+    });
+    return res.end(log.read());
   }
   if (req.method === 'GET' && parts[0] === '/icon.png') {
     return readIcon().then(function (data) {
