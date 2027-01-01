@@ -256,8 +256,6 @@
       }
       if (info.pageUrl) el('star').style.display = 'inline-block';
 
-      var saved = SPEEDS.indexOf(parseFloat(remembered('speed')));
-      if (saved !== -1 && !info.live) speedIndex = saved;
       addSubtitles(info.subtitles || []);
 
       // Straight from the site first; if it refuses, through the app, which
@@ -445,7 +443,8 @@
     if (isLive()) return;
     speedIndex = index;
     video.playbackRate = SPEEDS[speedIndex];
-    remember('speed', String(SPEEDS[speedIndex]));
+    // Not kept for the next video: this TV plays sound badly, or not at all, at any speed but the usual
+    if (SPEEDS[speedIndex] !== 1) note('На іншій швидкості телевізор може грати без звуку');
   }
 
   function bookmark() {
