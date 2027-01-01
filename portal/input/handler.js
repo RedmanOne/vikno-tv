@@ -241,8 +241,24 @@ var backHandler = null;
 export function initInputHandler() {
   document.addEventListener('keydown', handleKeyDown, true);
   document.addEventListener('keyup', handleKeyUp, true);
+  window.addEventListener('message', onFrameKey);
 
   console.log('TizenPortal: Input handler initialized');
+}
+
+/**
+ * A frame inside the page has the focus and passes the remote's keys up (see the service's
+ * frame script): they are played here as if the page itself had the focus.
+ * @param {MessageEvent} message
+ */
+function onFrameKey(message) {
+  var key = message.data && message.data.__viknoKey;
+  if (!key || (key.type !== 'keydown' && key.type !== 'keyup') || typeof key.keyCode !== 'number') return;
+  var event = new KeyboardEvent(key.type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'keyCode', { get: function() { return key.keyCode; } });
+  Object.defineProperty(event, 'which', { get: function() { return key.keyCode; } });
+  Object.defineProperty(event, 'repeat', { get: function() { return !!key.repeat; } });
+  (document.activeElement || document.body).dispatchEvent(event);
 }
 
 /**

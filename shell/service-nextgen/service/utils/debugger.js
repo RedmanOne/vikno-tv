@@ -29,14 +29,24 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
             client.on('Runtime.executionContextCreated', (msg) => {
                 if (!mdl.evaluateScriptOnDocumentStart && mdl.name !== '') {
                     const cache = modulesCache.get(mdl.fullName);
+                    const contextId = msg.context.id;
+                    // The runtime goes into the page itself only. A frame inside the page (an advert,
+                    // an embedded player) gets a few lines instead: a copy of the runtime in each one
+                    // made pages with many frames freeze.
+                    const inject = (runtime) => {
+                        client.Runtime.evaluate({ expression: 'window.top===window', contextId: contextId, returnByValue: true }, (err, res) => {
+                            const isPage = err || !res || !res.result || res.result.value !== false;
+                            if (!isPage) return client.Runtime.evaluate({ expression: forFrame(), contextId: contextId });
+                            client.Runtime.evaluate({ expression: EARLY, contextId: contextId });
+                            client.Runtime.evaluate({ expression: forPage(runtime), contextId: contextId });
+                        });
+                    };
                     if (cache) {
-                        client.Runtime.evaluate({ expression: EARLY, contextId: msg.context.id });
-                        client.Runtime.evaluate({ expression: forPage(cache), contextId: msg.context.id });
+                        inject(cache);
                     } else {
-                        client.Runtime.evaluate({ expression: EARLY, contextId: msg.context.id });
                         getRuntime().then(modFile => {
                             modulesCache.set(mdl.fullName, modFile);
-                            client.Runtime.evaluate({ expression: forPage(modFile), contextId: msg.context.id });
+                            inject(modFile);
                         }).catch(e => {
                             client.Runtime.evaluate({ expression: `alert("Failed to load module: '${mdl.fullName}'. Please relaunch TizenBrew to try again.")`, contextId: msg.context.id });
                         });
@@ -148,6 +158,35 @@ function forPage(runtime) {
     return settings.forPage() + adblock.forPage() + 'if(!(location.port==="8177"&&/^\\/portal\\//.test(location.pathname))){' + runtime + '\n}';
 }
 
+// What a frame inside a page gets instead of the runtime: the advert-hiding styles, and the remote's
+// keys passed up to the page - when the frame has the focus (after a click in it) the page would
+// otherwise never see the arrows, and the cursor would stop.
+const FRAME_KEYS = '(function(){if(window.__viknoFrame)return;window.__viknoFrame=1;' +
+    'var K={37:1,38:1,39:1,40:1,13:1,10009:1,403:1,404:1,405:1,406:1,427:1,428:1,10252:1,412:1,417:1,415:1,19:1,413:1};' +
+    'function pass(e){if(!K[e.keyCode]||!e.isTrusted)return;' +
+    'var t=e.target,n=t&&t.tagName;if((n==="INPUT"||n==="TEXTAREA"||(t&&t.isContentEditable))&&e.keyCode!==10009&&(e.keyCode<403||e.keyCode>406))return;' +
+    'e.preventDefault();e.stopImmediatePropagation();' +
+    'try{window.top.postMessage({__viknoKey:{type:e.type,keyCode:e.keyCode,repeat:!!e.repeat}},"*")}catch(x){}}' +
+    'window.addEventListener("keydown",pass,true);window.addEventListener("keyup",pass,true)})();';
+
+function forFrame() {
+    return adblock.forPage() + FRAME_KEYS;
+}
+
+// The cursor's presses go to the page as real mouse events: they reach inside frames and
+// players, which made-up events from a script cannot.
+const MOUSE_TYPES = { mousePressed: 1, mouseReleased: 1, mouseMoved: 1 };
+
+function sendMouse(client, message) {
+    const x = Number(message.x), y = Number(message.y);
+    if (!MOUSE_TYPES[message.type] || !isFinite(x) || !isFinite(y)) return;
+    const held = message.type !== 'mouseMoved' || message.held;
+    client.send('Input.dispatchMouseEvent', {
+        type: message.type, x: Math.round(x), y: Math.round(y),
+        button: held ? 'left' : 'none', clickCount: message.type === 'mouseMoved' ? 0 : 1
+    }, () => { });
+}
+
 // How many times a search that Google refused is asked for again.
 const SEARCH_RETRIES = 5;
 
@@ -187,6 +226,7 @@ function watchPages(client) {
         if (message.action === 'setting') settings.set(message.name, message.value);
         if (message.action === 'suggest') settings.suggest(message.query);
         if (message.action === 'phone') phone.show();
+        if (message.action === 'mouse') sendMouse(client, message);
     }
 
     try {

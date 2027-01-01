@@ -14,6 +14,14 @@ const target = { tagName: 'A', ownerDocument: { defaultView: null }, focus() {},
 
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.MouseEvent = class { constructor(type) { this.type = type; } };
+// The cursor asks the service for real mouse events through console lines: they are collected here
+const realLog = console.log;
+console.log = (...args) => {
+  const line = String(args[0]);
+  if (line.indexOf('__vikno__:') !== 0) return realLog(...args);
+  const message = JSON.parse(line.slice('__vikno__:'.length));
+  if (message.action === 'mouse') events.push(message.type);
+};
 globalThis.requestAnimationFrame = (fn) => { frame = fn; return 1; };
 globalThis.cancelAnimationFrame = () => { frame = null; };
 globalThis.setTimeout = (fn, ms) => { timers.push({ fn, at: now + ms }); return timers.length; };
@@ -88,12 +96,12 @@ assert.ok(scrolls.length > 0 && scrolls.every(s => s[0] > 0 && s[1] === 0), 'scr
 // OK presses on key-down, clicks on key-up, and the disc grows while held
 p.setPointerPosition(500, 500); events.length = 0;
 down(KEY.OK);
-assert.deepEqual(events, ['mousedown']); assert.equal(size(), (14 + 8) * 2 + 4, 'grows while held');
-down(KEY.OK, true); assert.deepEqual(events, ['mousedown'], 'key repeat does not press again');
+assert.deepEqual(events, ['mouseMoved', 'mousePressed']); assert.equal(size(), (14 + 8) * 2 + 4, 'grows while held');
+down(KEY.OK, true); assert.deepEqual(events, ['mouseMoved', 'mousePressed'], 'key repeat does not press again');
 down(KEY.RIGHT); advance(100); up(KEY.RIGHT);
-assert.ok(events.includes('mousemove'), 'moving while held drags');
+assert.ok(events.filter(e => e === 'mouseMoved').length > 1, 'moving while held drags');
 up(KEY.OK);
-assert.deepEqual(events.slice(-2), ['mouseup', 'click']); assert.equal(size(), 32);
+assert.equal(events[events.length - 1], 'mouseReleased'); assert.equal(size(), 32);
 
 // Hides after 5 s; the first OK only brings it back
 advance(4900, 100); assert.equal(cursor.shown, true, 'still shown before 5 s');
@@ -102,7 +110,7 @@ events.length = 0;
 down(KEY.OK); up(KEY.OK);
 assert.deepEqual(events, [], 'wake-up press does not click'); assert.equal(cursor.shown, true);
 down(KEY.OK); up(KEY.OK);
-assert.deepEqual(events, ['mousedown', 'mouseup', 'click'], 'next press clicks');
+assert.deepEqual(events, ['mouseMoved', 'mousePressed', 'mouseReleased'], 'next press clicks');
 
 // A lost key-up does not let the cursor run away
 p.setPointerPosition(960, 540);

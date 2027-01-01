@@ -35,7 +35,17 @@ var logListeners = [];
 export function initDiagnostics() {
   // Wrap console methods
   console.log = function() {
+    var first = arguments[0];
+    // A message for the service goes straight through
+    if (typeof first === 'string' && first.indexOf('__vikno__:') === 0) {
+      originalConsole.log.apply(console, arguments);
+      return;
+    }
     captureLog('log', arguments);
+    // The browser's own chatter stays in the diagnostics panel: every line that reaches the real
+    // console is also sent to the service, which costs the TV time on every page
+    var at = typeof first === 'string' ? first.indexOf('TizenPortal') : -1;
+    if (at === 0 || at === 1) return;
     originalConsole.log.apply(console, arguments);
   };
 

@@ -271,7 +271,7 @@ export function movePointerBy(dx, dy) {
   if (dy < 0 && posY + dy < 0) pushAtTop(-(posY + dy), TOP_PUSH_PX);
   else if (dy > 0) topPush = 0;
   setPointerPosition(posX + dx, posY + dy);
-  dispatchMouse(document.elementFromPoint(posX, posY), 'mousemove');
+  sendMove();
 
   // Pushing on inside the edge zone scrolls the page, as a held arrow does
   if (!isPressed) {
@@ -505,9 +505,7 @@ function tick() {
   posY = clamp(posY + velY * frames, 0, view.height - 1);
 
   if (isPressed) {
-    if (posX !== oldX || posY !== oldY) {
-      dispatchMouse(document.elementFromPoint(posX, posY), 'mousemove');
-    }
+    if (posX !== oldX || posY !== oldY) sendMove();
   } else {
     var edge = Math.floor(view.width / EDGE_DIVISOR);
     var scrollX = 0;
@@ -622,27 +620,29 @@ function scrollUnderPointer(dx, dy) {
   }
 }
 
+/** Cursor moves are passed on no more often than this: while dragging, and while just hovering (ms). */
+var DRAG_SEND_MS = 40;
+var HOVER_SEND_MS = 120;
+var lastMoveSent = 0;
+
 /**
- * Send a mouse event to an element at the cursor position
- * @param {Element|null} element
- * @param {string} type
+ * Ask the service for a real mouse event at the cursor. A real event reaches inside frames and
+ * embedded players and counts as the person's own click; one made up here by a script does neither.
+ * @param {string} type - 'mousePressed', 'mouseReleased' or 'mouseMoved'
  */
-function dispatchMouse(element, type) {
-  if (!element) return;
+function sendMouse(type) {
   try {
-    element.dispatchEvent(new MouseEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      view: element.ownerDocument.defaultView,
-      clientX: posX,
-      clientY: posY,
-      screenX: posX,
-      screenY: posY,
-      button: 0
-    }));
+    console.log('__vikno__:' + JSON.stringify({ action: 'mouse', type: type, x: Math.round(posX), y: Math.round(posY), held: isPressed }));
   } catch (err) {
-    console.warn('TizenPortal: Mouse event failed:', type, err.message);
+    // No service to hear it
   }
+}
+
+function sendMove() {
+  var now = Date.now();
+  if (now - lastMoveSent < (isPressed ? DRAG_SEND_MS : HOVER_SEND_MS)) return;
+  lastMoveSent = now;
+  sendMouse('mouseMoved');
 }
 
 /**
@@ -659,7 +659,12 @@ function pressAtPointer() {
   noteInput();
   snapToPressable();
   render();
-  dispatchMouse(document.elementFromPoint(posX, posY), 'mousedown');
+  // The page learns where the cursor is before the press, as with a real mouse
+  lastMoveSent = 0;
+  isPressed = false;
+  sendMove();
+  isPressed = true;
+  sendMouse('mousePressed');
 }
 
 /**
@@ -671,21 +676,18 @@ function releaseAtPointer(click) {
   noteInput();
   render();
 
-  var element = document.elementFromPoint(posX, posY);
-  if (!element) return;
-
-  dispatchMouse(element, 'mouseup');
-  if (!click) return;
-
-  console.log('TizenPortal: Click at', posX, posY, element.tagName);
-  // A click anywhere else takes the text field out of use
-  if (!isTextField(element)) leaveTextField(true);
-  if (element.focus) {
-    try {
-      element.focus();
-    } catch (err) {
-      // Not focusable
-    }
+  if (!click) {
+    // Let go off the screen, so nothing is clicked
+    var x = posX;
+    posX = -1;
+    sendMouse('mouseReleased');
+    posX = x;
+    return;
   }
-  dispatchMouse(element, 'click');
+
+  // A click anywhere else takes the text field out of use
+  var element = document.elementFromPoint(posX, posY);
+  if (element && !isTextField(element)) leaveTextField(true);
+  // Press and release in one place: the browser itself makes the click
+  sendMouse('mouseReleased');
 }
