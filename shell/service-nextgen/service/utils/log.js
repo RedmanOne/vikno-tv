@@ -20,7 +20,7 @@ function two(n) {
 function stamp() {
     const d = new Date();
     return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' +
-        two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
+        two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) + '.' + ('00' + d.getMilliseconds()).slice(-3);
 }
 
 function text(value) {

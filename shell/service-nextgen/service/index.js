@@ -340,6 +340,11 @@ module.exports.onStart = function () {
                     }
                     break;
                 }
+                // The app's start screen reports how long its steps took
+                case Events.Log: {
+                    console.log('start screen: ' + String(payload).slice(0, 300));
+                    break;
+                }
                 case Events.Ready: {
                     wsConn.isReady = true;
                     services.set('wsConn', wsConn);

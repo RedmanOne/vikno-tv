@@ -33,11 +33,24 @@
 
   // Must match PORT in service-nextgen/service/utils/runtime.js
   var PORT = 8177;
-  var MAX_TRIES = 40;
+  var MAX_TRIES = 170;
   var Events = {
     Ready: -1, GetDebugStatus: 1, CanLaunchInDebug: 2, ReLaunchInDebug: 3,
-    GetModules: 4, LaunchModule: 5, Error: 8, CanLaunchModules: 9
+    GetModules: 4, LaunchModule: 5, Error: 8, CanLaunchModules: 9, Log: 20
   };
+  // How often the service is asked again while it is still starting
+  var RETRY_MS = 120;
+  var startedAt = Date.now();
+  var steps = [];
+
+  // Notes how long after the start a step came; the list goes to the service's log
+  function mark(name) {
+    steps.push(name + ' ' + (Date.now() - startedAt) + 'ms');
+  }
+
+  function report() {
+    try { send(Events.Log, steps.join(', ')); } catch (e) {}
+  }
 
   var socket = null;
   var modules = null;
@@ -65,7 +78,7 @@
     tizen.application.launchAppControl(
       new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/service'),
       pkgId + '.Service',
-      function () { setTimeout(connect, 700); },
+      function () { mark('service asked'); setTimeout(connect, RETRY_MS); },
       function (e) { setStatus('Не вдалося запустити службу: ' + e.message); }
     );
   }
@@ -73,13 +86,13 @@
   function connect() {
     tries++;
     socket = new WebSocket('ws://127.0.0.1:' + PORT);
-    socket.onopen = function () { send(Events.GetDebugStatus); };
+    socket.onopen = function () { mark('service answered'); send(Events.GetDebugStatus); };
     socket.onmessage = onMessage;
     socket.onerror = function () {
       if (!serviceAsked) {
         startService();
       } else if (tries < MAX_TRIES) {
-        setTimeout(connect, 500);
+        setTimeout(connect, RETRY_MS);
       } else {
         setStatus('Служба браузера не відповідає. Перезапустіть застосунок.');
       }
@@ -98,6 +111,8 @@
       try { tizen.tvinputdevice.registerKey(module.keys[k]); } catch (e) {}
     }
     send(Events.LaunchModule, module);
+    mark('opening the home screen');
+    report();
     location.href = module.appPath;
   }
 
@@ -118,12 +133,14 @@
         if (payload === true) {
           // The service restarts this app with the debugger attached,
           // which is what lets it add the browser's script to every site.
+          mark('asking for the restart with the debugger');
+          report();
           send(Events.ReLaunchInDebug, { tvIP: webapis.network.getIp() });
           setTimeout(function () {
             tizen.application.getCurrentApplication().exit();
-          }, 200);
+          }, 100);
         } else if (payload === null) {
-          setTimeout(function () { send(Events.CanLaunchInDebug); }, 300);
+          setTimeout(function () { send(Events.CanLaunchInDebug); }, RETRY_MS);
         } else {
           showHelp();
         }
@@ -131,7 +148,7 @@
 
       case Events.GetModules:
         if (payload === null) {
-          setTimeout(function () { send(Events.GetModules); }, 500);
+          setTimeout(function () { send(Events.GetModules); }, RETRY_MS);
           break;
         }
         modules = payload;
@@ -152,7 +169,8 @@
         break;
 
       case Events.Error:
-        setStatus('Помилка: ' + payload);
+        // An older service does not know the timing report: that is no error to show
+        if (payload !== 'Invalid event type.') setStatus('Помилка: ' + payload);
         break;
     }
   }
