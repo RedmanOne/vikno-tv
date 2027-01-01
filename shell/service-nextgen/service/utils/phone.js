@@ -40,6 +40,7 @@ const PRESS_KEY = '(function(c,p){var el=document.activeElement||document.body;'
     'if(p==="press")setTimeout(function(){ev("keyup")},60)})';
 const store = require('./store.js');
 const certificate = require('./cert.js');
+const log = require('./log.js');
 
 let key = store.getPhoneKey();
 if (!key) {
@@ -171,6 +172,11 @@ function onRequest(req, res) {
             background_color: '#10141e', theme_color: '#10141e',
             icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png' }]
         });
+    }
+    // The service's log, for finding out why the browser closed
+    if (req.method === 'GET' && parts[0] === '/log' && hasKey) {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end(log.read());
     }
     if (req.method === 'GET' && parts[0] === '/icon.png') {
         return readIcon().then((data) => {

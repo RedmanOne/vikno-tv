@@ -21,6 +21,7 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
     if (!isAnotherApp) inDebug.tizenDebug = true;
     try {
         CDP({ port, host: ip, local: true }, (client) => {
+            console.log('Linked to the browser page on debug port ' + port);
             client.Runtime.enable();
             client.Debugger.enable();
             watchPages(client);
@@ -103,6 +104,7 @@ function startDebugging(port, queuedEvents, clientConn, ip, mdl, inDebug, appCon
             if (!isAnotherApp) inDebug.webDebug = true;
             appControlData = null;
         }).on('error', (err) => {
+            console.log('No link to the browser page yet (try ' + attempts + '): ' + (err && err.message));
             if (attempts >= 15) {
                 if (!isAnotherApp) {
                     clientConn.send(clientConn.Event(Events.Error, 'Failed to connect to the debugger'));

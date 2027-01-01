@@ -86,7 +86,33 @@ function launch() {
     client.Page.navigate({ url: home }, () => console.log('Home screen opened: ' + home));
   }, 500);
 }
-launch();
+// Taking over closes the app first. If starting it again fails, the TV is left with nothing
+// open - to the person that looks like a crash - so the start is tried again a few times.
+const LAUNCH_TRIES = 4;
+const LAUNCH_RETRY_MS = 2500;
+const ATTACH_WAIT_MS = 30000;
+
+function takeOver(triesLeft) {
+  try {
+    launch();
+  } catch (e) {
+    starting = false;
+    console.log('(could not start the app: ' + e.message.trim() + '; tries left: ' + (triesLeft - 1) + ')');
+    if (triesLeft > 1) {
+      starting = true;
+      setTimeout(() => takeOver(triesLeft - 1), LAUNCH_RETRY_MS);
+    }
+    return;
+  }
+  // Started, but the browser page never linked up: start it once more
+  setTimeout(() => {
+    if (!starting || global.__vikno.client) return;
+    console.log('(the app started but its page did not link up; starting it again)');
+    starting = false;
+    if (triesLeft > 1) takeOver(triesLeft - 1);
+  }, ATTACH_WAIT_MS);
+}
+takeOver(LAUNCH_TRIES);
 
 // Vikno opened from the TV's own menu starts its service on the TV, which cannot work while
 // the TV's "Host PC IP" points here. That service answers on the phone remote's port: seeing
@@ -97,7 +123,7 @@ setInterval(() => {
     res.resume();
     if (starting || global.__vikno.client) return;
     console.log('Vikno was opened on the TV; taking it over');
-    try { launch(); } catch (e) { starting = false; console.log('(could not take over: ' + e.message + ')'); }
+    takeOver(LAUNCH_TRIES);
   });
   probe.on('timeout', () => probe.destroy());
   probe.on('error', () => { });

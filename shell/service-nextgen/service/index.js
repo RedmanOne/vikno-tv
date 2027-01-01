@@ -1,6 +1,8 @@
 "use strict";
 
 module.exports.onStart = function () {
+    const log = require('./utils/log.js');
+    log.install();
     console.log('Service started');
     const adbhost = require('adbhost');
     const express = require('express');
@@ -73,6 +75,7 @@ module.exports.onStart = function () {
             }
             if (parts[0] === '/api/phone') return res.json(phone.info());
             if (parts[0] === '/api/version') return res.json(updater.getState());
+            if (parts[0] === '/api/log') return res.type('text/plain; charset=utf-8').send(log.read());
             if (parts[0] === '/api/iptv') return res.json(iptv.lists());
             if (parts[0] === '/api/iptv/add') {
                 const lists = iptv.add(query.url, query.name);
@@ -164,12 +167,13 @@ module.exports.onStart = function () {
         adbClient = adbhost.createConnection({ host: '127.0.0.1', port: 26101 });
 
         adbClient._stream.on('connect', () => {
-            console.log('ADB connection established');
+            console.log('ADB connection established; asking the TV to start the browser in debug mode');
             //Launch app
             const tbPackageId = tizen.application.getAppInfo().packageId;
             const shellCmd = adbClient.createStream(`shell:0 debug ${tbPackageId}.Vikno${isTizen3 ? ' 0' : ''}`);
             shellCmd.on('data', function dataIncoming(data) {
                 const dataString = data.toString();
+                console.log('The TV answered the debug launch: ' + dataString.trim().slice(0, 120));
                 if (dataString.includes('debug')) {
                     const port = Number(dataString.substr(dataString.indexOf(':') + 1, 6).replace(' ', ''));
                     startDebugging(port, queuedEvents, services, ip, mdl, inDebug, appControlData, false);
