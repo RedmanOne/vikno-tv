@@ -82,6 +82,10 @@ function launch() {
     client.on('disconnect', () => {
       if (global.__vikno.client === client) global.__vikno.client = null;
       console.log('The app on the TV closed; waiting for it to be opened again');
+      // The app's own service on the TV can outlive it (it starts whenever the icon is pressed).
+      // Left running, it would look like the app being opened again: stop it with the package.
+      // (not while a take-over is starting the app: that would stop the new copy)
+      if (!starting) { try { sdb('shell', '0', 'kill', APP_ID.split('.')[0]); } catch (e) { /* nothing was left */ } }
     });
     // Pressing the app's icon while it runs (or the TV bringing it to the front) reloads its own
     // start screen, which would wait for ever for a service on the TV: go back to the home screen
@@ -91,16 +95,7 @@ function launch() {
         client.Page.navigate({ url: home }, () => { });
       }
     });
-    // A start in debug mode can leave the app behind the TV's menu: bring it to the front.
-    // That reloads the start screen, which the handler above turns into the home screen.
-    try {
-      sdb('shell', '0', 'execute', APP_ID);
-      // If the app was in front already nothing reloads: open the home screen anyway
-      setTimeout(() => client.Page.navigate({ url: home }, () => console.log('Home screen opened: ' + home)), 1500);
-    } catch (e) {
-      console.log('(could not bring the app to the front: ' + e.message.trim() + ')');
-      client.Page.navigate({ url: home }, () => console.log('Home screen opened: ' + home));
-    }
+    client.Page.navigate({ url: home }, () => console.log('Home screen opened: ' + home));
   }, 500);
 }
 // Taking over closes the app first. If starting it again fails, the TV is left with nothing
